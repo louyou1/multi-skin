@@ -4,7 +4,6 @@ import net.multiskin.bodyparts.BodyPartCommand;
 import net.multiskin.bodyparts.BodyPartRules;
 import net.multiskin.bodyparts.BodyPartNetworking;
 import net.multiskin.item.ModItems;
-import net.fabricmc.api.ModInitializer;
 import net.multiskin.skin.SkinCommand;
 import net.multiskin.skin.SkinJoinHandler;
 import net.multiskin.skin.SkinNetworking;
@@ -15,12 +14,11 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 
-public class MultiSkinMod implements ModInitializer {
+public final class MultiSkinMod {
     public static final String MOD_ID = "multi-skin";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
-    @Override
-    public void onInitialize() {
+    public static void initialize() {
         ModItems.registerModItems();
         ModGroups.registerGroups();
 

@@ -1,0 +1,28 @@
+plugins {
+	id 'dev.architectury.loom'
+}
+
+apply plugin: 'java'
+
+architectury {
+	common(['fabric', 'neoforge'])
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${minecraft_version}"
+	mappings "net.fabricmc:yarn:${yarn_mappings}:v2"
+	modImplementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+	modImplementation "dev.architectury:architectury:${architectury_api_version}"
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+	modImplementation "com.github.Virtuoel:Pehkui:${pehkui_version}"
+}
+
+afterEvaluate {
+	configurations.default.extendsFrom(configurations.namedElements)
+}
+
+tasks.withType(Jar).configureEach {
+	from(rootProject.file('LICENSE')) {
+		rename { "${it}_${archives_base_name}" }
+	}
+}

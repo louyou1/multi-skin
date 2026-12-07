@@ -1,7 +1,8 @@
 # Multi-Skin
 
-Mod Fabric pour Minecraft **1.21.1** qui ajoute des skins personnalisés, la
-gestion des parties du corps et le réglage de la taille des joueurs.
+Mod Architectury pour Minecraft **1.21.1**, disponible sur Fabric et NeoForge.
+Il ajoute des skins personnalisés, la gestion des parties du corps et le
+réglage de la taille des joueurs.
 
 ## Skins
 
@@ -72,6 +73,7 @@ dans `config/multi-skin/config.json`.
 
 ## Installation
 
-Nécessite Minecraft `1.21.1`, Fabric Loader, Fabric API, Java 21 ou supérieur,
-et Pehkui `3.8.3` ou supérieur. Placez le fichier `.jar` du mod et ses
-dépendances dans le dossier `mods` du profil Fabric.
+Nécessite Minecraft `1.21.1`, Java 21 ou supérieur, Architectury API `13.0.8`
+ou supérieur et Pehkui `3.8.3` ou supérieur. Sur Fabric, installez aussi
+Fabric Loader et Fabric API. Sur NeoForge, installez NeoForge et Forgified
+Fabric API.

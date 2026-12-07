@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"id": "multi-skin",
+	"id": "multi_skin",
 	"version": "${version}",
 	"name": "Multi-Skin",
 	"description": "Gestion des skins, des parties du corps et de la taille des joueurs.",
@@ -8,18 +8,17 @@
 		"lou-you"
 	],
 	"contact": {
-		"homepage": "https://fabricmc.net/",
-		"sources": "https://github.com/FabricMC/fabric-example-mod"
+		"sources": "https://github.com/louyou1/multi-skin"
 	},
 	"license": "CC0-1.0",
 	"icon": "assets/multi-skin/icon.png",
 	"environment": "*",
 	"entrypoints": {
 		"main": [
-			"net.multiskin.MultiSkinMod"
+			"net.multiskin.fabric.MultiSkinFabric"
 		],
 		"client": [
-			"net.multiskin.MultiSkinModClient"
+			"net.multiskin.fabric.MultiSkinFabricClient"
 		]
 	},
 	"mixins": [
@@ -30,6 +29,7 @@
 		"minecraft": "~1.21.1",
 		"java": ">=21",
 		"fabric-api": "*",
+		"architectury": ">=13.0.8",
 		"pehkui": ">=3.8.3"
 	}
 }

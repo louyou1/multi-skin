@@ -38,7 +38,7 @@ public final class BodyPartMovement {
 
     public static boolean hasCrutchInUsableHand(PlayerEntity player, int mask) {
         for (Hand hand : Hand.values()) {
-            if (player.getStackInHand(hand).isOf(ModItems.CRUTCH) && !BodyPart.isHandArmRemoved(mask, player.getMainArm(), hand)) {
+            if (player.getStackInHand(hand).isOf(ModItems.CRUTCH.get()) && !BodyPart.isHandArmRemoved(mask, player.getMainArm(), hand)) {
                 return true;
             }
         }
