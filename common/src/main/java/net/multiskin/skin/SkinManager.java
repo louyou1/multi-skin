@@ -217,6 +217,7 @@ public class SkinManager {
     }
 
     public static void saveSkinData(UUID playerUuid, String url, String model, int heightCm) throws IOException {
+        heightCm = SizeManager.clampHeightCm(heightCm);
         Files.createDirectories(SKIN_FOLDER);
         Path file = SKIN_FOLDER.resolve(playerUuid + ".json");
 
@@ -239,6 +240,11 @@ public class SkinManager {
     public static SkinData loadSkinData(UUID playerUuid) throws IOException {
         SkinData cached = SKIN_DATA_CACHE.get(playerUuid);
         if (cached != null) {
+            int heightCm = SizeManager.clampHeightCm(cached.heightCm());
+            if (heightCm != cached.heightCm()) {
+                saveSkinData(playerUuid, cached.url(), cached.model(), heightCm);
+                return new SkinData(cached.url(), cached.model(), heightCm);
+            }
             return cached;
         }
 
@@ -251,7 +257,8 @@ public class SkinManager {
         String json = Files.readString(file);
         String url = extract(json, "url");
         String model = extract(json, "model");
-        int heightCm = extractInteger(json, "heightCm", SizeManager.DEFAULT_HEIGHT_CM);
+        int storedHeightCm = extractInteger(json, "heightCm", SizeManager.DEFAULT_HEIGHT_CM);
+        int heightCm = SizeManager.clampHeightCm(storedHeightCm);
 
         if (url == null || model == null) {
             return null;
@@ -259,6 +266,9 @@ public class SkinManager {
 
         SkinData skinData = new SkinData(url, model, heightCm);
         SKIN_DATA_CACHE.put(playerUuid, skinData);
+        if (heightCm != storedHeightCm) {
+            saveSkinData(playerUuid, url, model, heightCm);
+        }
         return skinData;
     }
 
@@ -301,6 +311,9 @@ public class SkinManager {
         }
 
         int end = start;
+        if (end < json.length() && json.charAt(end) == '-') {
+            end++;
+        }
         while (end < json.length() && Character.isDigit(json.charAt(end))) {
             end++;
         }
@@ -310,7 +323,7 @@ public class SkinManager {
         }
 
         try {
-            return Math.clamp(Integer.parseInt(json.substring(start, end)), SizeManager.MIN_HEIGHT_CM, SizeManager.MAX_HEIGHT_CM);
+            return Integer.parseInt(json.substring(start, end));
         } catch (NumberFormatException ignored) {
             return fallback;
         }

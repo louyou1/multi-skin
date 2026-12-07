@@ -26,19 +26,24 @@ public class SkinEditorScreen extends Screen {
     private static final int DIALOG_WIDTH = 300;
     private static final int DIALOG_HEIGHT = 130;
     private static final int BODY_ICON_SCALE = 3;
+    private static boolean textHeightInputMode;
     private static final Identifier BODY_PART_ICON =
             Identifier.of(MultiSkinMod.MOD_ID, "textures/gui/bodypart_icon.png");
 
     private final Screen parent;
     private final SkinLibrary.SkinEntry editing;
     private final Path targetFolder;
+    private final int minHeightCm;
+    private final int maxHeightCm;
     private String selectedImagePath;
     private String nameValue;
     private int heightCm;
 
     private TextFieldWidget nameField;
     private TextFieldWidget urlField;
+    private TextFieldWidget heightTextField;
     private HeightSliderWidget heightSlider;
+    private ButtonWidget heightInputModeButton;
     private ButtonWidget keyButton;
     private ButtonWidget browseButton;
 
@@ -61,8 +66,14 @@ public class SkinEditorScreen extends Screen {
         this.parent = parent;
         this.editing = editing;
         this.targetFolder = targetFolder;
+        this.minHeightCm = SkinClient.getMinHeightCm();
+        this.maxHeightCm = SkinClient.getMaxHeightCm();
         this.nameValue = editing == null ? "" : editing.name();
-        this.heightCm = editing == null ? SizeManager.DEFAULT_HEIGHT_CM : editing.heightCm();
+        this.heightCm = Math.clamp(
+                editing == null ? SizeManager.DEFAULT_HEIGHT_CM : editing.heightCm(),
+                minHeightCm,
+                maxHeightCm
+        );
 
         this.slim = editing != null && editing.model().equalsIgnoreCase("slim");
         this.keyCode = editing == null ? -1 : editing.keyCode();
@@ -101,8 +112,36 @@ public class SkinEditorScreen extends Screen {
         addDrawableChild(urlField);
 
         if (canChangeSize()) {
-            heightSlider = new HeightSliderWidget(formLeft, layoutTop + 94, 180, 20, heightCm);
+            heightSlider = new HeightSliderWidget(formLeft, layoutTop + 94, 180, 20,
+                    heightCm, minHeightCm, maxHeightCm);
+            heightSlider.visible = !textHeightInputMode;
             addDrawableChild(heightSlider);
+
+            heightTextField = new TextFieldWidget(this.textRenderer, formLeft, layoutTop + 94, 180, 20,
+                    Text.translatable("screen.multi-skin.skin_editor.height"));
+            heightTextField.setMaxLength(4);
+            heightTextField.setText(Integer.toString(heightCm));
+            heightTextField.setTextPredicate(value -> value.isEmpty()
+                    || value.chars().allMatch(Character::isDigit));
+            heightTextField.setChangedListener(value -> {
+                try {
+                    int parsedHeight = Integer.parseInt(value);
+                    if (parsedHeight >= minHeightCm && parsedHeight <= maxHeightCm) {
+                        this.heightCm = parsedHeight;
+                    }
+                } catch (NumberFormatException ignored) {
+                    // The field may be empty while the user is editing it.
+                }
+            });
+            heightTextField.visible = textHeightInputMode;
+            addDrawableChild(heightTextField);
+
+            heightInputModeButton = ButtonWidget.builder(heightInputModeIcon(), button -> toggleHeightInputMode())
+                    .dimensions(formLeft - 25, layoutTop + 94, 20, 20)
+                    .build();
+            heightInputModeButton.setTooltip(net.minecraft.client.gui.tooltip.Tooltip.of(
+                    heightInputModeTooltip()));
+            addDrawableChild(heightInputModeButton);
         }
 
         addDrawableChild(ButtonWidget.builder(modelText(), button -> {
@@ -128,9 +167,7 @@ public class SkinEditorScreen extends Screen {
 
     private void openImageFilePicker() {
         nameValue = nameField.getText();
-        if (heightSlider != null) {
-            heightCm = heightSlider.getHeightCm();
-        }
+        heightCm = currentHeightCm();
         String source = urlField.getText().trim();
         Path startingPath = MinecraftClient.getInstance().runDirectory.toPath();
         if (!source.isEmpty() && !SkinImageSource.isRemote(source)) {
@@ -164,7 +201,23 @@ public class SkinEditorScreen extends Screen {
     private void save() {
         String name = nameField.getText().trim();
         String url = urlField.getText().trim();
-        int heightCm = heightSlider == null ? this.heightCm : heightSlider.getHeightCm();
+        int heightCm = currentHeightCm();
+        if (textHeightInputMode && heightTextField != null) {
+            try {
+                heightCm = Integer.parseInt(heightTextField.getText());
+            } catch (NumberFormatException e) {
+                errorMessage = Text.translatable("screen.multi-skin.skin_editor.height_invalid",
+                        minHeightCm, maxHeightCm).getString();
+                SkinSounds.error();
+                return;
+            }
+            if (heightCm < minHeightCm || heightCm > maxHeightCm) {
+                errorMessage = Text.translatable("screen.multi-skin.skin_editor.height_invalid",
+                        minHeightCm, maxHeightCm).getString();
+                SkinSounds.error();
+                return;
+            }
+        }
 
         if (name.isEmpty() || url.isEmpty()) {
             errorMessage = Text.translatable("screen.multi-skin.skin_editor.required_fields").getString();
@@ -239,6 +292,44 @@ public class SkinEditorScreen extends Screen {
 
     private boolean canChangeSize() {
         return SkinClient.canChangeSize();
+    }
+
+    private int currentHeightCm() {
+        if (textHeightInputMode && heightTextField != null) {
+            try {
+                int parsedHeight = Integer.parseInt(heightTextField.getText());
+                if (parsedHeight >= minHeightCm && parsedHeight <= maxHeightCm) {
+                    return parsedHeight;
+                }
+            } catch (NumberFormatException ignored) {
+                // Keep the last valid value while the field is empty or incomplete.
+            }
+        } else if (heightSlider != null) {
+            return heightSlider.getHeightCm();
+        }
+        return heightCm;
+    }
+
+    private void toggleHeightInputMode() {
+        heightCm = currentHeightCm();
+        textHeightInputMode = !textHeightInputMode;
+        heightTextField.setText(Integer.toString(heightCm));
+        heightSlider.setHeightCm(heightCm);
+        heightSlider.visible = !textHeightInputMode;
+        heightTextField.visible = textHeightInputMode;
+        heightInputModeButton.setMessage(heightInputModeIcon());
+        heightInputModeButton.setTooltip(net.minecraft.client.gui.tooltip.Tooltip.of(heightInputModeTooltip()));
+        setFocused(textHeightInputMode ? heightTextField : heightSlider);
+    }
+
+    private static Text heightInputModeIcon() {
+        return Text.literal(textHeightInputMode ? "↔" : "T");
+    }
+
+    private static Text heightInputModeTooltip() {
+        return Text.translatable(textHeightInputMode
+                ? "screen.multi-skin.skin_editor.height_input.slider_tooltip"
+                : "screen.multi-skin.skin_editor.height_input.text_tooltip");
     }
 
     @Override
@@ -498,23 +589,35 @@ public class SkinEditorScreen extends Screen {
     }
 
     private static final class HeightSliderWidget extends SliderWidget {
-        private HeightSliderWidget(int x, int y, int width, int height, int heightCm) {
+        private final int minHeightCm;
+        private final int maxHeightCm;
+
+        private HeightSliderWidget(int x, int y, int width, int height, int heightCm,
+                                   int minHeightCm, int maxHeightCm) {
             super(
                     x,
                     y,
                     width,
                     height,
                     Text.empty(),
-                    (heightCm - SizeManager.MIN_HEIGHT_CM)
-                            / (double) (SizeManager.MAX_HEIGHT_CM - SizeManager.MIN_HEIGHT_CM)
+                    maxHeightCm == minHeightCm
+                            ? 0.0
+                            : (heightCm - minHeightCm) / (double) (maxHeightCm - minHeightCm)
             );
+            this.minHeightCm = minHeightCm;
+            this.maxHeightCm = maxHeightCm;
             updateMessage();
         }
 
         private int getHeightCm() {
-            return SizeManager.MIN_HEIGHT_CM + (int) Math.round(
-                    value * (SizeManager.MAX_HEIGHT_CM - SizeManager.MIN_HEIGHT_CM)
-            );
+            return minHeightCm + (int) Math.round(value * (maxHeightCm - minHeightCm));
+        }
+
+        private void setHeightCm(int heightCm) {
+            value = maxHeightCm == minHeightCm
+                    ? 0.0
+                    : (heightCm - minHeightCm) / (double) (maxHeightCm - minHeightCm);
+            updateMessage();
         }
 
         @Override

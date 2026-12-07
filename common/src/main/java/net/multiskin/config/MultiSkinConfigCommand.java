@@ -2,6 +2,7 @@ package net.multiskin.config;
 
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.server.command.ServerCommandSource;
@@ -34,6 +35,8 @@ public final class MultiSkinConfigCommand {
                                                         .executes(context -> sendSpeed(context.getSource())))
                                                 .then(literal("reach")
                                                         .executes(context -> sendReach(context.getSource())))
+                                                .then(literal("height")
+                                                        .executes(context -> sendHeightLimits(context.getSource())))
                                                 .then(literal("operators")
                                                         .executes(context -> sendSizeOperatorsOnly(context.getSource()))))
                                         .then(literal("skin")
@@ -54,6 +57,23 @@ public final class MultiSkinConfigCommand {
                                                         context.getSource(),
                                                         FloatArgumentType.getFloat(context, "coefficient")
                                                 ))))
+                                        .then(literal("height")
+                                                .then(literal("min")
+                                                        .then(argument("centimeters", IntegerArgumentType.integer(
+                                                                SizeManager.MIN_HEIGHT_CM, SizeManager.MAX_HEIGHT_CM
+                                                        )).executes(context -> setHeightLimit(
+                                                                context.getSource(),
+                                                                IntegerArgumentType.getInteger(context, "centimeters"),
+                                                                true
+                                                        ))))
+                                                .then(literal("max")
+                                                        .then(argument("centimeters", IntegerArgumentType.integer(
+                                                                SizeManager.MIN_HEIGHT_CM, SizeManager.MAX_HEIGHT_CM
+                                                        )).executes(context -> setHeightLimit(
+                                                                context.getSource(),
+                                                                IntegerArgumentType.getInteger(context, "centimeters"),
+                                                                false
+                                                        )))))
                                         .then(literal("operators")
                                                 .then(argument("enabled", BoolArgumentType.bool())
                                                         .executes(context -> setSizeOperatorsOnly(
@@ -83,6 +103,7 @@ public final class MultiSkinConfigCommand {
     private static int sendConfig(ServerCommandSource source) {
         sendSpeed(source);
         sendReach(source);
+        sendHeightLimits(source);
         sendMaxSkinSize(source);
         sendSizeOperatorsOnly(source);
         return 1;
@@ -100,6 +121,15 @@ public final class MultiSkinConfigCommand {
         source.sendFeedback(() -> Text.translatable(
                 "command.multi-skin.config.reach_status",
                 MultiSkinConfig.getReachEffect()
+        ).formatted(Formatting.YELLOW), false);
+        return 1;
+    }
+
+    private static int sendHeightLimits(ServerCommandSource source) {
+        source.sendFeedback(() -> Text.translatable(
+                "command.multi-skin.config.height_limits_status",
+                MultiSkinConfig.getMinHeightCm(),
+                MultiSkinConfig.getMaxHeightCm()
         ).formatted(Formatting.YELLOW), false);
         return 1;
     }
@@ -156,6 +186,33 @@ public final class MultiSkinConfigCommand {
                     "command.multi-skin.config.skin_size_set", value, value
             ).formatted(Formatting.GREEN), true);
             return 1;
+        } catch (IOException e) {
+            return sendSaveError(source, e);
+        }
+    }
+
+    private static int setHeightLimit(ServerCommandSource source, int value, boolean minimum) {
+        try {
+            if (minimum) {
+                MultiSkinConfig.setMinHeightCm(value);
+            } else {
+                MultiSkinConfig.setMaxHeightCm(value);
+            }
+            SkinNetworking.syncSizeRestrictionToPlayers(source.getServer());
+            reapplyToPlayers(source);
+            source.sendFeedback(() -> Text.translatable(
+                    "command.multi-skin.config.height_limits_set",
+                    MultiSkinConfig.getMinHeightCm(),
+                    MultiSkinConfig.getMaxHeightCm()
+            ).formatted(Formatting.GREEN), true);
+            return 1;
+        } catch (IllegalArgumentException e) {
+            source.sendError(Text.translatable(
+                    "command.multi-skin.config.invalid_height_limits",
+                    SizeManager.MIN_HEIGHT_CM,
+                    SizeManager.MAX_HEIGHT_CM
+            ).formatted(Formatting.RED));
+            return 0;
         } catch (IOException e) {
             return sendSaveError(source, e);
         }

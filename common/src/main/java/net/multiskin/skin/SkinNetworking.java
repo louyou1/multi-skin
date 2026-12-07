@@ -104,14 +104,17 @@ public class SkinNetworking {
 
     public static void initialize() {
         PayloadTypeRegistry.playS2C().register(SizeOperatorsOnlyPayload.ID, SizeOperatorsOnlyPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(HeightLimitsPayload.ID, HeightLimitsPayload.CODEC);
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> server.execute(() -> {
             PendingSkinUpload upload = PENDING_UPLOADS.remove(handler.getPlayer().getUuid());
             if (upload != null) {
                 SkinCommand.cancelUploadedSkinRequest(handler.getPlayer().getUuid(), upload.requestId);
             }
         }));
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
-                syncSizeRestriction(handler.getPlayer()));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            syncSizeRestriction(handler.getPlayer());
+            syncHeightLimits(handler.getPlayer());
+        });
 
         PayloadTypeRegistry.playS2C().register(SkinTransferStartPayload.ID, SkinTransferStartPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(SkinTransferChunkPayload.ID, SkinTransferChunkPayload.CODEC);
@@ -158,6 +161,14 @@ public class SkinNetworking {
     public static void syncSizeRestrictionToPlayers(net.minecraft.server.MinecraftServer server) {
         for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
             syncSizeRestriction(player);
+            syncHeightLimits(player);
+        }
+    }
+
+    private static void syncHeightLimits(ServerPlayerEntity player) {
+        if (ServerPlayNetworking.canSend(player, HeightLimitsPayload.ID)) {
+            ServerPlayNetworking.send(player,
+                    new HeightLimitsPayload(MultiSkinConfig.getMinHeightCm(), MultiSkinConfig.getMaxHeightCm()));
         }
     }
 
@@ -447,6 +458,23 @@ public class SkinNetworking {
         public static final PacketCodec<PacketByteBuf, SizeOperatorsOnlyPayload> CODEC = PacketCodec.of(
                 (payload, buf) -> buf.writeBoolean(payload.enabled()),
                 buf -> new SizeOperatorsOnlyPayload(buf.readBoolean())
+        );
+
+        @Override
+        public Id<? extends CustomPayload> getId() {
+            return ID;
+        }
+    }
+
+    public record HeightLimitsPayload(int minHeightCm, int maxHeightCm) implements CustomPayload {
+        public static final CustomPayload.Id<HeightLimitsPayload> ID =
+                new CustomPayload.Id<>(Identifier.of(MultiSkinMod.MOD_ID, "height_limits"));
+        public static final PacketCodec<PacketByteBuf, HeightLimitsPayload> CODEC = PacketCodec.of(
+                (payload, buf) -> {
+                    buf.writeVarInt(payload.minHeightCm());
+                    buf.writeVarInt(payload.maxHeightCm());
+                },
+                buf -> new HeightLimitsPayload(buf.readVarInt(), buf.readVarInt())
         );
 
         @Override

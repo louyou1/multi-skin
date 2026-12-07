@@ -296,18 +296,9 @@ public class SkinCommand {
             return 0;
         }
 
-        int effectiveHeightCm = canChangeSize
+        int effectiveHeightCm = SizeManager.clampHeightCm(canChangeSize
                 ? heightCm
-                : (currentSkin == null ? SizeManager.DEFAULT_HEIGHT_CM : currentSkin.heightCm());
-        if (effectiveHeightCm < SizeManager.MIN_HEIGHT_CM || effectiveHeightCm > SizeManager.MAX_HEIGHT_CM) {
-            player.sendMessage(
-                    Text.translatable("command.multi-skin.skin.invalid_height",
-                            SizeManager.MIN_HEIGHT_CM, SizeManager.MAX_HEIGHT_CM)
-                            .formatted(Formatting.RED),
-                    false
-            );
-            return 0;
-        }
+                : (currentSkin == null ? SizeManager.DEFAULT_HEIGHT_CM : currentSkin.heightCm()));
 
         DOWNLOADS_IN_PROGRESS.remove(playerUuid);
 
@@ -434,11 +425,7 @@ public class SkinCommand {
                 SkinManager.SkinData currentSkin = SkinManager.loadSkinData(player.getUuid());
                 heightCm = currentSkin == null ? SizeManager.DEFAULT_HEIGHT_CM : currentSkin.heightCm();
             }
-            if (heightCm < SizeManager.MIN_HEIGHT_CM || heightCm > SizeManager.MAX_HEIGHT_CM) {
-                player.sendMessage(Text.translatable("command.multi-skin.skin.invalid_height",
-                        SizeManager.MIN_HEIGHT_CM, SizeManager.MAX_HEIGHT_CM).formatted(Formatting.RED), false);
-                return;
-            }
+            heightCm = SizeManager.clampHeightCm(heightCm);
 
             SkinManager.saveDownloadedSkin(player.getUuid(), SkinManager.validateSkinImage(image));
             SkinManager.saveSkinData(

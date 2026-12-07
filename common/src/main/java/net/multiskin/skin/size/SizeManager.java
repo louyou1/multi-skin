@@ -11,18 +11,23 @@ import virtuoel.pehkui.api.ScaleTypes;
 
 public final class SizeManager {
     public static final int DEFAULT_HEIGHT_CM = 180;
-    public static final int MIN_HEIGHT_CM = 50;
-    public static final int MAX_HEIGHT_CM = 300;
+    public static final int MIN_HEIGHT_CM = MultiSkinConfig.MIN_ALLOWED_HEIGHT_CM;
+    public static final int MAX_HEIGHT_CM = MultiSkinConfig.MAX_ALLOWED_HEIGHT_CM;
     private static final Identifier MOVEMENT_SPEED_MODIFIER_ID =
             Identifier.of(MultiSkinMod.MOD_ID, "skin_size_movement_speed");
     private SizeManager() {
     }
 
     public static float toScale(int heightCm) {
-        return heightCm / (float) DEFAULT_HEIGHT_CM;
+        return clampHeightCm(heightCm) / (float) DEFAULT_HEIGHT_CM;
+    }
+
+    public static int clampHeightCm(int heightCm) {
+        return Math.clamp(heightCm, MultiSkinConfig.getMinHeightCm(), MultiSkinConfig.getMaxHeightCm());
     }
 
     public static void apply(ServerPlayerEntity player, int heightCm) {
+        heightCm = clampHeightCm(heightCm);
         float scale = toScale(heightCm);
 
         ScaleTypes.HEIGHT.getScaleData(player).setScale(scale);

@@ -17,6 +17,8 @@ loom {
 	}
 }
 
+sourceSets.main.resources.srcDir project(':common').sourceSets.main.resources
+
 configurations {
 	common
 	shadowCommon

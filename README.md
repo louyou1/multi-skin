@@ -12,8 +12,8 @@ modèle (`slim` ou `steve`), leur taille et les parties du corps à masquer. Les
 images peuvent être chargées depuis une URL ou un fichier local.
 
 La bibliothèque locale est stockée dans `multi-skin/skins/` dans le dossier du
-jeu. La taille d'un skin peut aller de **50 à 300 cm** ; la valeur par défaut
-est **185 cm**.
+jeu. La taille d'un skin est configurable entre **10 et 1000 cm** ; les limites
+par défaut sont **50 à 300 cm** et la valeur par défaut est **180 cm**.
 
 Les commandes de skin s'appliquent au joueur qui les exécute :
 
@@ -57,6 +57,21 @@ déplacement et la portée se règlent par les opérateurs avec :
 
 Les coefficients sont compris entre `0.0` et `2.0`. Ces options `size speed`
 et `size reach` règlent les effets Pehkui.
+
+Les opérateurs peuvent limiter la taille des joueurs en centimètres. Toute
+taille existante ou demandée en dehors des limites est ramenée à la limite la
+plus proche :
+
+```text
+/multiskinconfig get size height
+/multiskinconfig size height min <10-1000>
+/multiskinconfig size height max <10-1000>
+```
+
+La limite minimale ne peut pas dépasser la limite maximale. Les limites par
+défaut sont `50` et `300` cm. Dans l'éditeur de skin, le petit bouton à gauche
+du réglage de taille permet de choisir entre le curseur et la saisie directe
+en centimètres ; ce choix est conservé jusqu'à la fermeture du jeu.
 
 La taille maximale autorisée pour les images de skin se règle séparément. Les
 opérateurs peuvent choisir une limite parmi `64`, `128`, `256`, `512` et `1024` :

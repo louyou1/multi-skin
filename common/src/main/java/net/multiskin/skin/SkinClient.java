@@ -9,6 +9,7 @@ import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.client.util.SkinTextures;
 import net.minecraft.util.Identifier;
 import net.multiskin.MultiSkinMod;
+import net.multiskin.config.MultiSkinConfig;
 import net.multiskin.skin.size.SizeManager;
 
 import java.io.ByteArrayInputStream;
@@ -46,6 +47,8 @@ public class SkinClient {
     private static int applyRequestId = 0;
     private static long nextAutoRefreshAt;
     private static boolean sizeOperatorsOnly;
+    private static int minHeightCm = MultiSkinConfig.DEFAULT_MIN_HEIGHT_CM;
+    private static int maxHeightCm = MultiSkinConfig.DEFAULT_MAX_HEIGHT_CM;
 
     private static final long SKIN_TRANSFER_TIMEOUT_MS = 60_000L;
 
@@ -90,12 +93,14 @@ public class SkinClient {
     public static void initialize() {
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             clearConnectedPlayerSkins();
+            resetHeightLimits();
             nextAutoRefreshAt = System.currentTimeMillis() + SKIN_REFRESH_INTERVAL_MS;
             ClientPlayNetworking.send(new SkinNetworking.SkinSyncRequest());
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             nextAutoRefreshAt = 0;
             sizeOperatorsOnly = false;
+            resetHeightLimits();
             clearConnectedPlayerSkins();
         });
 
@@ -124,6 +129,19 @@ public class SkinClient {
                 SkinNetworking.SizeOperatorsOnlyPayload.ID,
                 (payload, context) -> context.client().execute(() -> sizeOperatorsOnly = payload.enabled())
         );
+        ClientPlayNetworking.registerGlobalReceiver(
+                SkinNetworking.HeightLimitsPayload.ID,
+                (payload, context) -> context.client().execute(() -> {
+                    if (payload.minHeightCm() < MultiSkinConfig.MIN_ALLOWED_HEIGHT_CM
+                            || payload.maxHeightCm() > MultiSkinConfig.MAX_ALLOWED_HEIGHT_CM
+                            || payload.minHeightCm() > payload.maxHeightCm()) {
+                        MultiSkinMod.LOGGER.warn("Le serveur a envoyé des limites de taille invalides.");
+                        return;
+                    }
+                    minHeightCm = payload.minHeightCm();
+                    maxHeightCm = payload.maxHeightCm();
+                })
+        );
 
         ClientPlayNetworking.registerGlobalReceiver(SkinNetworking.SkinResetPayload.ID, (payload, context) -> {
                     context.client().execute(() -> {
@@ -137,6 +155,19 @@ public class SkinClient {
     public static boolean canChangeSize() {
         MinecraftClient client = MinecraftClient.getInstance();
         return !sizeOperatorsOnly || (client.player != null && client.player.hasPermissionLevel(2));
+    }
+
+    public static int getMinHeightCm() {
+        return minHeightCm;
+    }
+
+    public static int getMaxHeightCm() {
+        return maxHeightCm;
+    }
+
+    private static void resetHeightLimits() {
+        minHeightCm = MultiSkinConfig.DEFAULT_MIN_HEIGHT_CM;
+        maxHeightCm = MultiSkinConfig.DEFAULT_MAX_HEIGHT_CM;
     }
 
     public static void refreshSkins() {

@@ -12,11 +12,17 @@ public final class MultiSkinConfig {
     public static final int MIN_SKIN_SIZE = 64;
     public static final int MAX_SKIN_SIZE = 1024;
     public static final int DEFAULT_MAX_SKIN_SIZE = MAX_SKIN_SIZE;
+    public static final int MIN_ALLOWED_HEIGHT_CM = 10;
+    public static final int MAX_ALLOWED_HEIGHT_CM = 1000;
+    public static final int DEFAULT_MIN_HEIGHT_CM = 50;
+    public static final int DEFAULT_MAX_HEIGHT_CM = 300;
 
     private static final Path CONFIG_FILE = Path.of("config", "multi-skin", "config.json");
     private static float movementSpeedEffect = DEFAULT_MOVEMENT_SPEED_EFFECT;
     private static float reachEffect = DEFAULT_REACH_EFFECT;
     private static int maxSkinSize = DEFAULT_MAX_SKIN_SIZE;
+    private static int minHeightCm = DEFAULT_MIN_HEIGHT_CM;
+    private static int maxHeightCm = DEFAULT_MAX_HEIGHT_CM;
     private static boolean sizeOperatorsOnly;
 
     private MultiSkinConfig() {
@@ -32,8 +38,17 @@ public final class MultiSkinConfig {
         movementSpeedEffect = readEffect(json, "movementSpeedEffect", DEFAULT_MOVEMENT_SPEED_EFFECT);
         reachEffect = readEffect(json, "reachEffect", DEFAULT_REACH_EFFECT);
         maxSkinSize = readMaxSkinSize(json);
+        minHeightCm = readHeightLimit(json, "minHeightCm", DEFAULT_MIN_HEIGHT_CM);
+        maxHeightCm = readHeightLimit(json, "maxHeightCm", DEFAULT_MAX_HEIGHT_CM);
+        if (minHeightCm > maxHeightCm) {
+            minHeightCm = DEFAULT_MIN_HEIGHT_CM;
+            maxHeightCm = DEFAULT_MAX_HEIGHT_CM;
+        }
         sizeOperatorsOnly = readBoolean(json, "sizeOperatorsOnly", false);
-        if (!json.contains("\"maxSkinSize\"") || !json.contains("\"sizeOperatorsOnly\"")) {
+        if (!json.contains("\"maxSkinSize\"")
+                || !json.contains("\"minHeightCm\"")
+                || !json.contains("\"maxHeightCm\"")
+                || !json.contains("\"sizeOperatorsOnly\"")) {
             save();
         }
     }
@@ -45,9 +60,11 @@ public final class MultiSkinConfig {
                   "movementSpeedEffect": %s,
                   "reachEffect": %s,
                   "maxSkinSize": %d,
+                  "minHeightCm": %d,
+                  "maxHeightCm": %d,
                   "sizeOperatorsOnly": %s
                 }
-                """.formatted(movementSpeedEffect, reachEffect, maxSkinSize, sizeOperatorsOnly);
+                """.formatted(movementSpeedEffect, reachEffect, maxSkinSize, minHeightCm, maxHeightCm, sizeOperatorsOnly);
         Files.writeString(CONFIG_FILE, json);
     }
 
@@ -61,6 +78,14 @@ public final class MultiSkinConfig {
 
     public static synchronized int getMaxSkinSize() {
         return maxSkinSize;
+    }
+
+    public static synchronized int getMinHeightCm() {
+        return minHeightCm;
+    }
+
+    public static synchronized int getMaxHeightCm() {
+        return maxHeightCm;
     }
 
     public static synchronized boolean isSizeOperatorsOnly() {
@@ -77,6 +102,26 @@ public final class MultiSkinConfig {
         }
         maxSkinSize = value;
         save();
+    }
+
+    public static synchronized void setMinHeightCm(int value) throws IOException {
+        if (!isSupportedHeight(value) || value > maxHeightCm) {
+            throw new IllegalArgumentException("La taille minimale du skin n'est pas prise en charge : " + value);
+        }
+        minHeightCm = value;
+        save();
+    }
+
+    public static synchronized void setMaxHeightCm(int value) throws IOException {
+        if (!isSupportedHeight(value) || value < minHeightCm) {
+            throw new IllegalArgumentException("La taille maximale du skin n'est pas prise en charge : " + value);
+        }
+        maxHeightCm = value;
+        save();
+    }
+
+    private static boolean isSupportedHeight(int value) {
+        return value >= MIN_ALLOWED_HEIGHT_CM && value <= MAX_ALLOWED_HEIGHT_CM;
     }
 
     public static synchronized void setSizeOperatorsOnly(boolean value) throws IOException {
@@ -158,6 +203,36 @@ public final class MultiSkinConfig {
             return isSupportedSkinSize(value) ? value : DEFAULT_MAX_SKIN_SIZE;
         } catch (NumberFormatException e) {
             return DEFAULT_MAX_SKIN_SIZE;
+        }
+    }
+
+    private static int readHeightLimit(String json, String key, int fallback) {
+        String search = "\"" + key + "\"";
+        int keyStart = json.indexOf(search);
+        if (keyStart == -1) {
+            return fallback;
+        }
+
+        int colon = json.indexOf(':', keyStart + search.length());
+        if (colon == -1) {
+            return fallback;
+        }
+
+        int start = colon + 1;
+        while (start < json.length() && Character.isWhitespace(json.charAt(start))) {
+            start++;
+        }
+
+        int end = start;
+        while (end < json.length() && json.charAt(end) != ',' && json.charAt(end) != '}') {
+            end++;
+        }
+
+        try {
+            int value = Integer.parseInt(json.substring(start, end).trim());
+            return isSupportedHeight(value) ? value : fallback;
+        } catch (NumberFormatException e) {
+            return fallback;
         }
     }
 
