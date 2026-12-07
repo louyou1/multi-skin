@@ -100,8 +100,10 @@ public class SkinEditorScreen extends Screen {
 
         addDrawableChild(urlField);
 
-        heightSlider = new HeightSliderWidget(formLeft, layoutTop + 94, 180, 20, heightCm);
-        addDrawableChild(heightSlider);
+        if (canChangeSize()) {
+            heightSlider = new HeightSliderWidget(formLeft, layoutTop + 94, 180, 20, heightCm);
+            addDrawableChild(heightSlider);
+        }
 
         addDrawableChild(ButtonWidget.builder(modelText(), button -> {
             slim = !slim;
@@ -126,7 +128,9 @@ public class SkinEditorScreen extends Screen {
 
     private void openImageFilePicker() {
         nameValue = nameField.getText();
-        heightCm = heightSlider.getHeightCm();
+        if (heightSlider != null) {
+            heightCm = heightSlider.getHeightCm();
+        }
         String source = urlField.getText().trim();
         Path startingPath = MinecraftClient.getInstance().runDirectory.toPath();
         if (!source.isEmpty() && !SkinImageSource.isRemote(source)) {
@@ -160,7 +164,7 @@ public class SkinEditorScreen extends Screen {
     private void save() {
         String name = nameField.getText().trim();
         String url = urlField.getText().trim();
-        int heightCm = heightSlider.getHeightCm();
+        int heightCm = heightSlider == null ? this.heightCm : heightSlider.getHeightCm();
 
         if (name.isEmpty() || url.isEmpty()) {
             errorMessage = Text.translatable("screen.multi-skin.skin_editor.required_fields").getString();
@@ -231,6 +235,10 @@ public class SkinEditorScreen extends Screen {
                 SkinSounds.error();
             }
         });
+    }
+
+    private boolean canChangeSize() {
+        return SkinClient.canChangeSize();
     }
 
     @Override

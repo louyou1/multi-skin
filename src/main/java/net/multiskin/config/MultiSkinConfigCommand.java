@@ -1,5 +1,6 @@
 package net.multiskin.config;
 
+import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -9,6 +10,7 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.multiskin.MultiSkinMod;
 import net.multiskin.skin.SkinManager;
+import net.multiskin.skin.SkinNetworking;
 import net.multiskin.skin.size.SizeManager;
 
 import java.io.IOException;
@@ -31,7 +33,9 @@ public final class MultiSkinConfigCommand {
                                                 .then(literal("speed")
                                                         .executes(context -> sendSpeed(context.getSource())))
                                                 .then(literal("reach")
-                                                        .executes(context -> sendReach(context.getSource()))))
+                                                        .executes(context -> sendReach(context.getSource())))
+                                                .then(literal("operators")
+                                                        .executes(context -> sendSizeOperatorsOnly(context.getSource()))))
                                         .then(literal("skin")
                                                 .then(literal("size")
                                                         .executes(context -> sendMaxSkinSize(context.getSource())))))
@@ -50,6 +54,12 @@ public final class MultiSkinConfigCommand {
                                                         context.getSource(),
                                                         FloatArgumentType.getFloat(context, "coefficient")
                                                 ))))
+                                        .then(literal("operators")
+                                                .then(argument("enabled", BoolArgumentType.bool())
+                                                        .executes(context -> setSizeOperatorsOnly(
+                                                                context.getSource(),
+                                                                BoolArgumentType.getBool(context, "enabled")
+                                                        ))))
                                 )
                                 .then(literal("skin").then(createSkinSizeBranch()))
                                 .then(literal("reload").executes(context -> reload(context.getSource())))
@@ -74,6 +84,7 @@ public final class MultiSkinConfigCommand {
         sendSpeed(source);
         sendReach(source);
         sendMaxSkinSize(source);
+        sendSizeOperatorsOnly(source);
         return 1;
     }
 
@@ -98,6 +109,16 @@ public final class MultiSkinConfigCommand {
                 "command.multi-skin.config.skin_size_status",
                 MultiSkinConfig.getMaxSkinSize(),
                 MultiSkinConfig.getMaxSkinSize()
+        ).formatted(Formatting.YELLOW), false);
+        return 1;
+    }
+
+    private static int sendSizeOperatorsOnly(ServerCommandSource source) {
+        source.sendFeedback(() -> Text.translatable(
+                "command.multi-skin.config.size_operators_only_status",
+                Text.translatable(MultiSkinConfig.isSizeOperatorsOnly()
+                        ? "command.multi-skin.config.boolean.true"
+                        : "command.multi-skin.config.boolean.false")
         ).formatted(Formatting.YELLOW), false);
         return 1;
     }
@@ -140,9 +161,26 @@ public final class MultiSkinConfigCommand {
         }
     }
 
+    private static int setSizeOperatorsOnly(ServerCommandSource source, boolean enabled) {
+        try {
+            MultiSkinConfig.setSizeOperatorsOnly(enabled);
+            SkinNetworking.syncSizeRestrictionToPlayers(source.getServer());
+            source.sendFeedback(() -> Text.translatable(
+                    "command.multi-skin.config.size_operators_only_set",
+                    Text.translatable(enabled
+                            ? "command.multi-skin.config.boolean.true"
+                            : "command.multi-skin.config.boolean.false")
+            ).formatted(Formatting.GREEN), true);
+            return 1;
+        } catch (IOException e) {
+            return sendSaveError(source, e);
+        }
+    }
+
     private static int reload(ServerCommandSource source) {
         try {
             MultiSkinConfig.load();
+            SkinNetworking.syncSizeRestrictionToPlayers(source.getServer());
             reapplyToPlayers(source);
             source.sendFeedback(() -> Text.translatable("command.multi-skin.config.reloaded")
                     .formatted(Formatting.GREEN), true);

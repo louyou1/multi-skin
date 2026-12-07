@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.multiskin.MultiSkinMod;
+import net.multiskin.config.MultiSkinConfig;
 import net.multiskin.skin.size.SizeManager;
 
 public class SkinJoinHandler {
@@ -24,7 +25,9 @@ public class SkinJoinHandler {
         try {
             SkinManager.SkinData skin = SkinManager.loadSkinData(player);
             if (skin == null) {
-                SizeManager.reset(player);
+                if (!MultiSkinConfig.isSizeOperatorsOnly() || player.hasPermissionLevel(2)) {
+                    SizeManager.reset(player);
+                }
                 return;
             }
 
@@ -36,7 +39,9 @@ public class SkinJoinHandler {
                     player.getName().getString(),
                     e
             );
-            SizeManager.reset(player);
+            if (!MultiSkinConfig.isSizeOperatorsOnly() || player.hasPermissionLevel(2)) {
+                SizeManager.reset(player);
+            }
         }
     }
 }

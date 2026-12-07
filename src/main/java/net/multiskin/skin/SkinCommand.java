@@ -12,6 +12,7 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.multiskin.bodyparts.BodyPartManager;
 import net.multiskin.bodyparts.BodyPartNetworking;
+import net.multiskin.config.MultiSkinConfig;
 import net.multiskin.skin.size.SizeManager;
 
 import java.util.Collection;
@@ -64,7 +65,8 @@ public class SkinCommand {
                             .then(createSkinBranch("steve", source -> Objects.requireNonNull(source.getSource().getPlayer())))
                             .then(literal("reset")
                                     .executes(context -> resetSkin(
-                                            Objects.requireNonNull(context.getSource().getPlayer())
+                                            Objects.requireNonNull(context.getSource().getPlayer()),
+                                            canChangeSize(Objects.requireNonNull(context.getSource().getPlayer()))
                                     ))
                             )
                     );
@@ -100,7 +102,8 @@ public class SkinCommand {
                                 result += applySkinFromInput(
                                         player,
                                         model,
-                                        StringArgumentType.getString(context, "urlAndHeight")
+                                        StringArgumentType.getString(context, "urlAndHeight"),
+                                        true
                                 );
                             }
                             return result;
@@ -122,6 +125,15 @@ public class SkinCommand {
     }
 
     private static int applySkinFromInput(ServerPlayerEntity player, String model, String input) {
+        return applySkinFromInput(player, model, input, canChangeSize(player));
+    }
+
+    private static int applySkinFromInput(
+            ServerPlayerEntity player,
+            String model,
+            String input,
+            boolean canChangeSize
+    ) {
         String value = input.trim();
         String url = value;
         int heightCm = SizeManager.DEFAULT_HEIGHT_CM;
@@ -137,7 +149,7 @@ public class SkinCommand {
             }
         }
 
-        return applySkin(player, model, url, heightCm);
+        return applySkin(player, model, url, heightCm, BodyPartManager.getMask(player), canChangeSize);
     }
 
     public static void applySkinFromScreen(
@@ -153,7 +165,8 @@ public class SkinCommand {
             return;
         }
 
-        applySkin(player, model, url, heightCm, removedPartsMask & 0xF);
+        applySkin(player, model, url, heightCm, removedPartsMask & 0xF,
+                canChangeSize(player));
     }
 
     public static void refreshOwnSkin(ServerPlayerEntity player) {
@@ -237,6 +250,10 @@ public class SkinCommand {
         return applySkin(player, model, url, heightCm, BodyPartManager.getMask(player));
     }
 
+    private static boolean canChangeSize(ServerPlayerEntity player) {
+        return !MultiSkinConfig.isSizeOperatorsOnly() || player.hasPermissionLevel(2);
+    }
+
     private static int applySkin(
             ServerPlayerEntity player,
             String model,
@@ -244,15 +261,17 @@ public class SkinCommand {
             int heightCm,
             int removedPartsMask
     ) {
-        if (heightCm < SizeManager.MIN_HEIGHT_CM || heightCm > SizeManager.MAX_HEIGHT_CM) {
-            player.sendMessage(
-                    Text.translatable("command.multi-skin.skin.invalid_height",
-                            SizeManager.MIN_HEIGHT_CM, SizeManager.MAX_HEIGHT_CM)
-                            .formatted(Formatting.RED),
-                    false
-            );
-            return 0;
-        }
+        return applySkin(player, model, url, heightCm, removedPartsMask, canChangeSize(player));
+    }
+
+    private static int applySkin(
+            ServerPlayerEntity player,
+            String model,
+            String url,
+            int heightCm,
+            int removedPartsMask,
+            boolean canChangeSize
+    ) {
 
         if (url.isBlank()) {
             player.sendMessage(Text.translatable("command.multi-skin.skin.required_url")
@@ -277,16 +296,29 @@ public class SkinCommand {
             return 0;
         }
 
+        int effectiveHeightCm = canChangeSize
+                ? heightCm
+                : (currentSkin == null ? SizeManager.DEFAULT_HEIGHT_CM : currentSkin.heightCm());
+        if (effectiveHeightCm < SizeManager.MIN_HEIGHT_CM || effectiveHeightCm > SizeManager.MAX_HEIGHT_CM) {
+            player.sendMessage(
+                    Text.translatable("command.multi-skin.skin.invalid_height",
+                            SizeManager.MIN_HEIGHT_CM, SizeManager.MAX_HEIGHT_CM)
+                            .formatted(Formatting.RED),
+                    false
+            );
+            return 0;
+        }
+
         DOWNLOADS_IN_PROGRESS.remove(playerUuid);
 
         if (currentSkin != null
                 && currentSkin.url().equals(url)
                 && currentSkin.model().equalsIgnoreCase(model)
-                && currentSkin.heightCm() == heightCm
+                && currentSkin.heightCm() == effectiveHeightCm
                 && BodyPartManager.getMask(player) == removedPartsMask
                 && SkinManager.hasDownloadedSkin(playerUuid)) {
-            SizeManager.apply(player, heightCm);
-            SkinNetworking.broadcastSkin(player, url, model, heightCm);
+            SizeManager.apply(player, effectiveHeightCm);
+            SkinNetworking.broadcastSkin(player, url, model, effectiveHeightCm);
             return 1;
         }
 
@@ -296,10 +328,10 @@ public class SkinCommand {
 
         if (!downloadRequired) {
             try {
-                SkinManager.saveSkinData(playerUuid, url, model, heightCm);
+                SkinManager.saveSkinData(playerUuid, url, model, effectiveHeightCm);
                 setRemovedParts(player, removedPartsMask);
-                SizeManager.apply(player, heightCm);
-                SkinNetworking.broadcastSkin(player, url, model, heightCm);
+                SizeManager.apply(player, effectiveHeightCm);
+                SkinNetworking.broadcastSkin(player, url, model, effectiveHeightCm);
                 return 1;
             } catch (IOException e) {
                 player.sendMessage(
@@ -328,10 +360,10 @@ public class SkinCommand {
                         }
 
                         SkinManager.saveDownloadedSkin(playerUuid, image);
-                        SkinManager.saveSkinData(playerUuid, url, model, heightCm);
+                        SkinManager.saveSkinData(playerUuid, url, model, effectiveHeightCm);
                         setRemovedParts(currentPlayer, removedPartsMask);
-                        SizeManager.apply(currentPlayer, heightCm);
-                        SkinNetworking.broadcastSkin(currentPlayer, url, model, heightCm);
+                        SizeManager.apply(currentPlayer, effectiveHeightCm);
+                        SkinNetworking.broadcastSkin(currentPlayer, url, model, effectiveHeightCm);
                     } catch (Exception e) {
                         ServerPlayerEntity currentPlayer = server.getPlayerManager().getPlayer(playerUuid);
                         if (currentPlayer != null && isCurrentDownload(playerUuid, downloadId)) {
@@ -363,12 +395,14 @@ public class SkinCommand {
         return 1;
     }
 
-    private static int resetSkin(ServerPlayerEntity player) {
+    private static int resetSkin(ServerPlayerEntity player, boolean canChangeSize) {
         DOWNLOADS_IN_PROGRESS.remove(player.getUuid());
         try {
             SkinManager.deleteSkinData(player);
             setRemovedParts(player, 0);
-            SizeManager.reset(player);
+            if (canChangeSize) {
+                SizeManager.reset(player);
+            }
             SkinNetworking.broadcastReset(player);
             return 1;
         } catch (Exception e) {
@@ -395,14 +429,17 @@ public class SkinCommand {
             finishDownload(player.getUuid(), requestId);
             return;
         }
-        if (heightCm < SizeManager.MIN_HEIGHT_CM || heightCm > SizeManager.MAX_HEIGHT_CM) {
-            player.sendMessage(Text.translatable("command.multi-skin.skin.invalid_height",
-                    SizeManager.MIN_HEIGHT_CM, SizeManager.MAX_HEIGHT_CM).formatted(Formatting.RED), false);
-            finishDownload(player.getUuid(), requestId);
-            return;
-        }
-
         try {
+            if (!canChangeSize(player)) {
+                SkinManager.SkinData currentSkin = SkinManager.loadSkinData(player.getUuid());
+                heightCm = currentSkin == null ? SizeManager.DEFAULT_HEIGHT_CM : currentSkin.heightCm();
+            }
+            if (heightCm < SizeManager.MIN_HEIGHT_CM || heightCm > SizeManager.MAX_HEIGHT_CM) {
+                player.sendMessage(Text.translatable("command.multi-skin.skin.invalid_height",
+                        SizeManager.MIN_HEIGHT_CM, SizeManager.MAX_HEIGHT_CM).formatted(Formatting.RED), false);
+                return;
+            }
+
             SkinManager.saveDownloadedSkin(player.getUuid(), SkinManager.validateSkinImage(image));
             SkinManager.saveSkinData(
                     player.getUuid(), SkinManager.UPLOADED_SKIN_SOURCE, model, heightCm);
@@ -424,13 +461,13 @@ public class SkinCommand {
     }
 
     public static void resetSkinFromScreen(ServerPlayerEntity player) {
-        resetSkin(player);
+        resetSkin(player, canChangeSize(player));
     }
 
     private static int resetTargetSkins(CommandContext<ServerCommandSource> context) {
         int result = 0;
         for (ServerPlayerEntity player : getTargetPlayers(context)) {
-            result += resetSkin(player);
+            result += resetSkin(player, true);
         }
         return result;
     }

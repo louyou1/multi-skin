@@ -10,6 +10,7 @@ import net.minecraft.network.packet.CustomPayload;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.Identifier;
 import net.multiskin.MultiSkinMod;
+import net.multiskin.config.MultiSkinConfig;
 
 import java.util.UUID;
 import java.util.Arrays;
@@ -102,12 +103,15 @@ public class SkinNetworking {
     }
 
     public static void initialize() {
+        PayloadTypeRegistry.playS2C().register(SizeOperatorsOnlyPayload.ID, SizeOperatorsOnlyPayload.CODEC);
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> server.execute(() -> {
             PendingSkinUpload upload = PENDING_UPLOADS.remove(handler.getPlayer().getUuid());
             if (upload != null) {
                 SkinCommand.cancelUploadedSkinRequest(handler.getPlayer().getUuid(), upload.requestId);
             }
         }));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                syncSizeRestriction(handler.getPlayer()));
 
         PayloadTypeRegistry.playS2C().register(SkinTransferStartPayload.ID, SkinTransferStartPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(SkinTransferChunkPayload.ID, SkinTransferChunkPayload.CODEC);
@@ -142,6 +146,19 @@ public class SkinNetworking {
         ServerPlayNetworking.registerGlobalReceiver(SkinResetRequest.ID,
                 (payload, context) -> context.server().execute(() -> SkinCommand.resetSkinFromScreen(context.player()))
         );
+    }
+
+    public static void syncSizeRestriction(ServerPlayerEntity player) {
+        if (ServerPlayNetworking.canSend(player, SizeOperatorsOnlyPayload.ID)) {
+            ServerPlayNetworking.send(player,
+                    new SizeOperatorsOnlyPayload(MultiSkinConfig.isSizeOperatorsOnly()));
+        }
+    }
+
+    public static void syncSizeRestrictionToPlayers(net.minecraft.server.MinecraftServer server) {
+        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+            syncSizeRestriction(player);
+        }
     }
 
     private static void startSkinUpload(ServerPlayerEntity player, SkinUploadStartPayload payload) {
@@ -416,6 +433,20 @@ public class SkinNetworking {
                 },
 
                 buf -> new SkinResetPayload(buf.readUuid())
+        );
+
+        @Override
+        public Id<? extends CustomPayload> getId() {
+            return ID;
+        }
+    }
+
+    public record SizeOperatorsOnlyPayload(boolean enabled) implements CustomPayload {
+        public static final CustomPayload.Id<SizeOperatorsOnlyPayload> ID =
+                new CustomPayload.Id<>(Identifier.of(MultiSkinMod.MOD_ID, "size_operators_only"));
+        public static final PacketCodec<PacketByteBuf, SizeOperatorsOnlyPayload> CODEC = PacketCodec.of(
+                (payload, buf) -> buf.writeBoolean(payload.enabled()),
+                buf -> new SizeOperatorsOnlyPayload(buf.readBoolean())
         );
 
         @Override

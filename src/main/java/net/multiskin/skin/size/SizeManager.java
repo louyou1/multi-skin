@@ -10,7 +10,7 @@ import net.multiskin.config.MultiSkinConfig;
 import virtuoel.pehkui.api.ScaleTypes;
 
 public final class SizeManager {
-    public static final int DEFAULT_HEIGHT_CM = 185;
+    public static final int DEFAULT_HEIGHT_CM = 180;
     public static final int MIN_HEIGHT_CM = 50;
     public static final int MAX_HEIGHT_CM = 300;
     private static final Identifier MOVEMENT_SPEED_MODIFIER_ID =

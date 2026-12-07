@@ -17,6 +17,7 @@ public final class MultiSkinConfig {
     private static float movementSpeedEffect = DEFAULT_MOVEMENT_SPEED_EFFECT;
     private static float reachEffect = DEFAULT_REACH_EFFECT;
     private static int maxSkinSize = DEFAULT_MAX_SKIN_SIZE;
+    private static boolean sizeOperatorsOnly;
 
     private MultiSkinConfig() {
     }
@@ -31,7 +32,8 @@ public final class MultiSkinConfig {
         movementSpeedEffect = readEffect(json, "movementSpeedEffect", DEFAULT_MOVEMENT_SPEED_EFFECT);
         reachEffect = readEffect(json, "reachEffect", DEFAULT_REACH_EFFECT);
         maxSkinSize = readMaxSkinSize(json);
-        if (!json.contains("\"maxSkinSize\"")) {
+        sizeOperatorsOnly = readBoolean(json, "sizeOperatorsOnly", false);
+        if (!json.contains("\"maxSkinSize\"") || !json.contains("\"sizeOperatorsOnly\"")) {
             save();
         }
     }
@@ -42,9 +44,10 @@ public final class MultiSkinConfig {
                 {
                   "movementSpeedEffect": %s,
                   "reachEffect": %s,
-                  "maxSkinSize": %d
+                  "maxSkinSize": %d,
+                  "sizeOperatorsOnly": %s
                 }
-                """.formatted(movementSpeedEffect, reachEffect, maxSkinSize);
+                """.formatted(movementSpeedEffect, reachEffect, maxSkinSize, sizeOperatorsOnly);
         Files.writeString(CONFIG_FILE, json);
     }
 
@@ -60,6 +63,10 @@ public final class MultiSkinConfig {
         return maxSkinSize;
     }
 
+    public static synchronized boolean isSizeOperatorsOnly() {
+        return sizeOperatorsOnly;
+    }
+
     public static boolean isSupportedSkinSize(int size) {
         return size >= MIN_SKIN_SIZE && size <= MAX_SKIN_SIZE && (size & (size - 1)) == 0;
     }
@@ -69,6 +76,11 @@ public final class MultiSkinConfig {
             throw new IllegalArgumentException("La taille maximale du skin n'est pas prise en charge : " + value);
         }
         maxSkinSize = value;
+        save();
+    }
+
+    public static synchronized void setSizeOperatorsOnly(boolean value) throws IOException {
+        sizeOperatorsOnly = value;
         save();
     }
 
@@ -147,5 +159,27 @@ public final class MultiSkinConfig {
         } catch (NumberFormatException e) {
             return DEFAULT_MAX_SKIN_SIZE;
         }
+    }
+
+    private static boolean readBoolean(String json, String key, boolean fallback) {
+        String search = "\"" + key + "\"";
+        int keyStart = json.indexOf(search);
+        if (keyStart == -1) {
+            return fallback;
+        }
+
+        int colon = json.indexOf(':', keyStart + search.length());
+        if (colon == -1) {
+            return fallback;
+        }
+
+        String value = json.substring(colon + 1).trim();
+        if (value.startsWith("true")) {
+            return true;
+        }
+        if (value.startsWith("false")) {
+            return false;
+        }
+        return fallback;
     }
 }

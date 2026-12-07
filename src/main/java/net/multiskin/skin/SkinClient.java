@@ -45,6 +45,7 @@ public class SkinClient {
     private static int previewRequestId = 0;
     private static int applyRequestId = 0;
     private static long nextAutoRefreshAt;
+    private static boolean sizeOperatorsOnly;
 
     private static final long SKIN_TRANSFER_TIMEOUT_MS = 60_000L;
 
@@ -94,6 +95,7 @@ public class SkinClient {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             nextAutoRefreshAt = 0;
+            sizeOperatorsOnly = false;
             clearConnectedPlayerSkins();
         });
 
@@ -118,6 +120,10 @@ public class SkinClient {
                 SkinNetworking.SkinTransferChunkPayload.ID,
                 (payload, context) -> context.client().execute(() -> receiveSkinTransferChunk(payload))
         );
+        ClientPlayNetworking.registerGlobalReceiver(
+                SkinNetworking.SizeOperatorsOnlyPayload.ID,
+                (payload, context) -> context.client().execute(() -> sizeOperatorsOnly = payload.enabled())
+        );
 
         ClientPlayNetworking.registerGlobalReceiver(SkinNetworking.SkinResetPayload.ID, (payload, context) -> {
                     context.client().execute(() -> {
@@ -126,6 +132,11 @@ public class SkinClient {
                     });
                 }
         );
+    }
+
+    public static boolean canChangeSize() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        return !sizeOperatorsOnly || (client.player != null && client.player.hasPermissionLevel(2));
     }
 
     public static void refreshSkins() {
