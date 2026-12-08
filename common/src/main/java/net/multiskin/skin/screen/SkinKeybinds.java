@@ -63,7 +63,7 @@ public class SkinKeybinds {
 
             currentKeys.add(keyCode);
             if (!PRESSED_KEYS.contains(keyCode)) {
-                SkinClient.applySkinSource(skin.url(), skin.model(), skin.heightCm(), skin.removedPartsMask());
+                SkinClient.applySkinEntry(skin);
                 break;
             }
         }

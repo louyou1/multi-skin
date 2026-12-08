@@ -46,9 +46,11 @@ public class SkinEditorScreen extends Screen {
     private ButtonWidget heightInputModeButton;
     private ButtonWidget keyButton;
     private ButtonWidget browseButton;
+    private ButtonWidget clearLayersButton;
 
     private boolean slim;
     private int removedPartsMask;
+    private boolean clearActiveLayers;
     private boolean capturingKey;
     private int keyCode;
     private int keyCodeBeforeCapture;
@@ -78,6 +80,7 @@ public class SkinEditorScreen extends Screen {
         this.slim = editing != null && editing.model().equalsIgnoreCase("slim");
         this.keyCode = editing == null ? -1 : editing.keyCode();
         this.removedPartsMask = editing == null ? 0 : editing.removedPartsMask();
+        this.clearActiveLayers = editing == null || editing.clearActiveLayers();
     }
 
     @Override
@@ -85,7 +88,7 @@ public class SkinEditorScreen extends Screen {
         super.init();
 
         int center = this.width / 2;
-        layoutTop = Math.max(8, (this.height - 220) / 2);
+        layoutTop = Math.max(8, (this.height - 258) / 2);
         int formLeft = center - 155;
         nameField = new TextFieldWidget(this.textRenderer, formLeft, layoutTop + 32, 180, 20,
                 Text.translatable("screen.multi-skin.skin_editor.name"));
@@ -149,18 +152,26 @@ public class SkinEditorScreen extends Screen {
             button.setMessage(modelText());
         }).dimensions(formLeft, layoutTop + 120, 180, 20).build());
 
+        clearLayersButton = ButtonWidget.builder(clearLayersText(), button -> {
+            clearActiveLayers = !clearActiveLayers;
+            button.setMessage(clearLayersText());
+        }).dimensions(formLeft, layoutTop + 146, 180, 20).build();
+        clearLayersButton.setTooltip(net.minecraft.client.gui.tooltip.Tooltip.of(
+                Text.translatable("screen.multi-skin.skin_editor.clear_layers.tooltip")));
+        addDrawableChild(clearLayersButton);
+
         keyButton = ButtonWidget.builder(keyText(), button -> {
             keyCodeBeforeCapture = keyCode;
             capturingKey = true;
             button.setMessage(Text.translatable("screen.multi-skin.skin_editor.press_key"));
-        }).dimensions(formLeft, layoutTop + 160, 180, 20).build();
+        }).dimensions(formLeft, layoutTop + 184, 180, 20).build();
         addDrawableChild(keyButton);
 
         addDrawableChild(ButtonWidget.builder(Text.translatable("screen.multi-skin.skin_editor.save"), button -> save())
-                .dimensions(formLeft, layoutTop + 186, 85, 20).build());
+                .dimensions(formLeft, layoutTop + 214, 85, 20).build());
 
         addDrawableChild(ButtonWidget.builder(Text.translatable("screen.multi-skin.skin_editor.cancel"), button -> close())
-                .dimensions(formLeft + 95, layoutTop + 186, 85, 20).build());
+                .dimensions(formLeft + 95, layoutTop + 214, 85, 20).build());
 
         setInitialFocus(nameField);
     }
@@ -255,12 +266,15 @@ public class SkinEditorScreen extends Screen {
                                     model,
                                     heightCm,
                                     keyCode,
-                                    removedPartsMask
+                                    removedPartsMask,
+                                    -1,
+                                    clearActiveLayers
                             );
                         } else {
                             SkinClient.removeThumbnail(editing.file());
                             SkinLibrary.SkinEntry updated = SkinLibrary.updateSkin(
-                                    editing, name, storedSource, model, heightCm, keyCode, removedPartsMask);
+                                    editing, name, storedSource, model, heightCm, keyCode, removedPartsMask,
+                                    SkinLibrary.getFastChoosePosition(editing), clearActiveLayers);
                             if (parent instanceof SkinScreen skinScreen) {
                                 skinScreen.onSkinEdited(editing, updated);
                             }
@@ -355,12 +369,12 @@ public class SkinEditorScreen extends Screen {
         context.drawText(this.textRenderer, Text.translatable("screen.multi-skin.skin_editor.url"),
                 this.width / 2 - 155, layoutTop + 54, 0xFFFFFFFF, true);
         context.drawText(this.textRenderer, Text.translatable("screen.multi-skin.skin_editor.keybind"),
-                this.width / 2 - 155, layoutTop + 146, 0xFFFFFFFF, true);
+                this.width / 2 - 155, layoutTop + 168, 0xFFFFFFFF, true);
 
         drawBodyPartSelector(context, mouseX, mouseY);
 
         if (errorMessage != null) {
-            context.drawText(this.textRenderer, errorMessage, this.width / 2 - 155, layoutTop + 212, 0xFFFF5555, false);
+            context.drawText(this.textRenderer, errorMessage, this.width / 2 - 155, layoutTop + 242, 0xFFFF5555, false);
         }
 
     }
@@ -466,6 +480,12 @@ public class SkinEditorScreen extends Screen {
                 Text.translatable(slim
                         ? "screen.multi-skin.skin_editor.model.slim"
                         : "screen.multi-skin.skin_editor.model.steve"));
+    }
+
+    private Text clearLayersText() {
+        return Text.translatable(clearActiveLayers
+                ? "screen.multi-skin.skin_editor.clear_layers.enabled"
+                : "screen.multi-skin.skin_editor.clear_layers.disabled");
     }
 
     private void selectKeyCode(int keyCode) {

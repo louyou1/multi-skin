@@ -9,7 +9,9 @@ import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.client.util.SkinTextures;
 import net.minecraft.util.Identifier;
 import net.multiskin.MultiSkinMod;
+import net.multiskin.bodyparts.BodyPartClient;
 import net.multiskin.config.MultiSkinConfig;
+import net.multiskin.skin.screen.SkinLibrary;
 import net.multiskin.skin.size.SizeManager;
 
 import java.io.ByteArrayInputStream;
@@ -34,6 +36,8 @@ public class SkinClient {
     private static final Map<Path, PreviewSkinTexture> PREVIEW_SKIN_TEXTURES = new HashMap<>();
     private static final Map<Path, String> PREVIEW_SKINS_LOADING = new HashMap<>();
     private static final Map<Path, String> PREVIEW_SKINS_INVALID = new HashMap<>();
+    private static SkinLibrary.SkinEntry appliedLayerBase;
+    private static Set<String> activeLayerIds = Set.of();
 
     private static final Set<Path> THUMBNAILS_LOADING = new HashSet<>();
     private static final Set<Path> THUMBNAILS_INVALID = new HashSet<>();
@@ -223,6 +227,24 @@ public class SkinClient {
         SKIN_URLS.put(playerUuid, appliedUrl);
         SKIN_MODELS.put(playerUuid, payload.skinModel());
         SKIN_HEIGHTS.put(playerUuid, payload.heightCm());
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player != null && client.player.getUuid().equals(playerUuid) && appliedLayerBase == null) {
+            appliedLayerBase = new SkinLibrary.SkinEntry(
+                    SkinLibrary.getRoot().resolve(".currently-applied"),
+                    "Currently applied skin",
+                    appliedUrl,
+                    payload.skinModel(),
+                    payload.heightCm(),
+                    -1,
+                    BodyPartClient.getMask(playerUuid),
+                    -1,
+                    true,
+                    false,
+                    null,
+                    List.of(),
+                    List.of()
+            );
+        }
         PENDING_SKIN_TRANSFERS.put(playerUuid, new PendingSkinTransfer(payload));
     }
 
@@ -287,6 +309,8 @@ public class SkinClient {
     private static void clearConnectedPlayerSkins() {
         MinecraftClient client = MinecraftClient.getInstance();
         applyRequestId++;
+        appliedLayerBase = null;
+        activeLayerIds = Set.of();
         for (Identifier texture : SKIN_TEXTURES.values()) {
             client.getTextureManager().destroyTexture(texture);
         }
@@ -344,6 +368,22 @@ public class SkinClient {
         }
         int requestId = ++applyRequestId;
         UUID playerUuid = client.player.getUuid();
+        appliedLayerBase = new SkinLibrary.SkinEntry(
+                SkinLibrary.getRoot().resolve(".currently-applied"),
+                "Currently applied skin",
+                source,
+                model,
+                heightCm,
+                -1,
+                removedPartsMask & 0xF,
+                -1,
+                true,
+                false,
+                null,
+                List.of(),
+                List.of()
+        );
+        activeLayerIds = Set.of();
         PENDING_LOCAL_SKIN_SOURCES.remove(playerUuid);
         if (SkinImageSource.isRemote(source)) {
             ClientPlayNetworking.send(new SkinNetworking.SkinApplyRequest(
@@ -400,6 +440,138 @@ public class SkinClient {
         });
     }
 
+    public static void applySkinEntry(SkinLibrary.SkinEntry skin) {
+        if (skin == null || skin.layer()) {
+            return;
+        }
+        Set<String> nextActiveIds = skin.clearActiveLayers()
+                ? new HashSet<>()
+                : new HashSet<>(activeLayerIds);
+        for (SkinLibrary.SkinEntry layer : SkinLibrary.getLayersForSkin(skin)) {
+            activateLayer(nextActiveIds, layer);
+        }
+        activeLayerIds = Set.copyOf(nextActiveIds);
+        List<SkinLibrary.SkinEntry> layers = getActiveLayers();
+        appliedLayerBase = skin;
+        if (layers.isEmpty()) {
+            applySkinSource(skin.url(), skin.model(), skin.heightCm(), skin.removedPartsMask());
+            appliedLayerBase = skin;
+            return;
+        }
+        applyComposedSkin(skin, layers);
+    }
+
+    public static List<SkinLibrary.SkinEntry> getActiveLayers() {
+        return SkinLibrary.getAllLayers().stream()
+                .filter(layer -> activeLayerIds.contains(layer.layerId()))
+                .toList();
+    }
+
+    public static List<SkinLibrary.SkinEntry> getPreviewLayers(SkinLibrary.SkinEntry skin) {
+        Set<String> previewIds = skin.clearActiveLayers()
+                ? new HashSet<>()
+                : new HashSet<>(activeLayerIds);
+        for (SkinLibrary.SkinEntry layer : SkinLibrary.getLayersForSkin(skin)) {
+            activateLayer(previewIds, layer);
+        }
+        return SkinLibrary.getAllLayers().stream()
+                .filter(layer -> previewIds.contains(layer.layerId()))
+                .toList();
+    }
+
+    public static boolean isLayerActive(SkinLibrary.SkinEntry layer) {
+        return layer != null && layer.layer() && layer.layerId() != null && activeLayerIds.contains(layer.layerId());
+    }
+
+    public static void toggleAppliedLayer(SkinLibrary.SkinEntry layer) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (layer == null || !layer.layer() || appliedLayerBase == null
+                || client.player == null || client.getNetworkHandler() == null) {
+            if (client.player != null && layer != null && layer.layer()) {
+                client.player.sendMessage(net.minecraft.text.Text.translatable(
+                        "screen.multi-skin.skin.layer.no_base_skin"), false);
+            }
+            return;
+        }
+
+        Set<String> updatedIds = new HashSet<>(activeLayerIds);
+        if (updatedIds.contains(layer.layerId())) {
+            updatedIds.remove(layer.layerId());
+        } else {
+            activateLayer(updatedIds, layer);
+        }
+        activeLayerIds = Set.copyOf(updatedIds);
+        List<SkinLibrary.SkinEntry> layers = SkinLibrary.getAllLayers().stream()
+                .filter(candidate -> activeLayerIds.contains(candidate.layerId()))
+                .toList();
+        applyComposedSkin(appliedLayerBase, layers);
+    }
+
+    private static void activateLayer(Set<String> activeIds, SkinLibrary.SkinEntry layer) {
+        if (layer.layerId() == null) {
+            return;
+        }
+        activeIds.removeAll(layer.blacklistedLayerIds());
+        activeIds.add(layer.layerId());
+    }
+
+    private static void applyComposedSkin(SkinLibrary.SkinEntry base, List<SkinLibrary.SkinEntry> layers) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null || client.getNetworkHandler() == null) {
+            return;
+        }
+        int requestId = ++applyRequestId;
+        UUID playerUuid = client.player.getUuid();
+        String source = base.url();
+        Thread.startVirtualThread(() -> {
+            try {
+                BufferedImage image = SkinLayerComposer.compose(source, layers);
+                byte[] imageData = SkinImageSource.encodePng(image);
+                client.execute(() -> {
+                    if (requestId != applyRequestId || client.player == null
+                            || client.getNetworkHandler() == null
+                            || !client.player.getUuid().equals(playerUuid)) {
+                        return;
+                    }
+                    uploadSkinImage(imageData, source, base.model(), base.heightCm(), base.removedPartsMask(),
+                            playerUuid);
+                });
+            } catch (Exception e) {
+                client.execute(() -> {
+                    if (requestId == applyRequestId && client.player != null) {
+                        client.player.sendMessage(net.minecraft.text.Text.translatable(
+                                "command.multi-skin.skin.upload_error", e.getMessage()), false);
+                    }
+                });
+                MultiSkinMod.LOGGER.warn("Impossible de composer les layers du skin {}", base.name(), e);
+            }
+        });
+    }
+
+    private static void uploadSkinImage(byte[] imageData, String source, String model, int heightCm,
+                                        int removedPartsMask, UUID playerUuid) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (imageData.length == 0 || imageData.length > SkinManager.MAX_SKIN_TRANSFER_BYTES) {
+            if (client.player != null) {
+                client.player.sendMessage(net.minecraft.text.Text.translatable(
+                        "command.multi-skin.skin.upload_error", "L'image composée dépasse la limite de transfert."), false);
+            }
+            return;
+        }
+        PENDING_LOCAL_SKIN_SOURCES.put(playerUuid, new LocalSkinSource(source, model, heightCm));
+        UUID transferId = UUID.randomUUID();
+        int chunkCount = (imageData.length + SkinNetworking.SKIN_CHUNK_SIZE - 1)
+                / SkinNetworking.SKIN_CHUNK_SIZE;
+        ClientPlayNetworking.send(new SkinNetworking.SkinUploadStartPayload(
+                transferId, model, heightCm, removedPartsMask & 0xF, imageData.length, chunkCount));
+        for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
+            int start = chunkIndex * SkinNetworking.SKIN_CHUNK_SIZE;
+            int end = Math.min(start + SkinNetworking.SKIN_CHUNK_SIZE, imageData.length);
+            ClientPlayNetworking.send(new SkinNetworking.SkinUploadChunkPayload(
+                    transferId, chunkIndex, Arrays.copyOfRange(imageData, start, end)));
+        }
+    }
+
     public static void clearPreview() {
         previewRequestId++;
         previewModel = null;
@@ -454,28 +626,35 @@ public class SkinClient {
     }
 
     public static Identifier getSkinPreviewTexture(Path skinFile, String url) {
+        return getSkinPreviewTexture(skinFile, url, List.of());
+    }
+
+    public static Identifier getSkinPreviewTexture(Path skinFile, String url, List<SkinLibrary.SkinEntry> layers) {
         Path cacheKey = skinFile.toAbsolutePath().normalize();
+        String previewKey = url + layers.stream()
+                .map(layer -> "|" + layer.layerId() + ":" + layer.url())
+                .collect(java.util.stream.Collectors.joining());
         PreviewSkinTexture cached = PREVIEW_SKIN_TEXTURES.get(cacheKey);
-        if (cached != null && cached.url().equals(url)) {
+        if (cached != null && cached.url().equals(previewKey)) {
             return cached.texture();
         }
         if (cached != null) {
             MinecraftClient.getInstance().getTextureManager().destroyTexture(cached.texture());
             PREVIEW_SKIN_TEXTURES.remove(cacheKey);
         }
-        if (url.equals(PREVIEW_SKINS_INVALID.get(cacheKey))
-                || url.equals(PREVIEW_SKINS_LOADING.get(cacheKey))) {
+        if (previewKey.equals(PREVIEW_SKINS_INVALID.get(cacheKey))
+                || previewKey.equals(PREVIEW_SKINS_LOADING.get(cacheKey))) {
             return null;
         }
 
         PREVIEW_SKINS_INVALID.remove(cacheKey);
-        PREVIEW_SKINS_LOADING.put(cacheKey, url);
+        PREVIEW_SKINS_LOADING.put(cacheKey, previewKey);
         Thread.startVirtualThread(() -> {
             try {
-                BufferedImage image = SkinImageSource.load(url);
+                BufferedImage image = SkinLayerComposer.compose(url, layers);
                 byte[] imageData = SkinImageSource.encodePng(image);
                 MinecraftClient.getInstance().execute(() -> {
-                    if (!url.equals(PREVIEW_SKINS_LOADING.get(cacheKey))) {
+                    if (!previewKey.equals(PREVIEW_SKINS_LOADING.get(cacheKey))) {
                         return;
                     }
                     PREVIEW_SKINS_LOADING.remove(cacheKey);
@@ -484,17 +663,17 @@ public class SkinClient {
                         NativeImageBackedTexture texture = new NativeImageBackedTexture(nativeImage);
                         Identifier textureId = MinecraftClient.getInstance().getTextureManager()
                                 .registerDynamicTexture("multiskin_preview_" + Integer.toUnsignedString(cacheKey.hashCode()), texture);
-                        PREVIEW_SKIN_TEXTURES.put(cacheKey, new PreviewSkinTexture(url, textureId));
+                        PREVIEW_SKIN_TEXTURES.put(cacheKey, new PreviewSkinTexture(previewKey, textureId));
                     } catch (Exception e) {
-                        PREVIEW_SKINS_INVALID.put(cacheKey, url);
+                        PREVIEW_SKINS_INVALID.put(cacheKey, previewKey);
                         MultiSkinMod.LOGGER.error("Impossible de créer la texture d'aperçu du skin {}.", cacheKey, e);
                     }
                 });
             } catch (Exception e) {
                 MinecraftClient.getInstance().execute(() -> {
-                    if (url.equals(PREVIEW_SKINS_LOADING.get(cacheKey))) {
+                    if (previewKey.equals(PREVIEW_SKINS_LOADING.get(cacheKey))) {
                         PREVIEW_SKINS_LOADING.remove(cacheKey);
-                        PREVIEW_SKINS_INVALID.put(cacheKey, url);
+                        PREVIEW_SKINS_INVALID.put(cacheKey, previewKey);
                         MultiSkinMod.LOGGER.error("Impossible de charger l'aperçu du skin {}.", cacheKey, e);
                     }
                 });
@@ -563,6 +742,11 @@ public class SkinClient {
         SKIN_HEIGHTS.remove(playerUuid);
         LOCAL_SKIN_SOURCES.remove(playerUuid);
         PENDING_LOCAL_SKIN_SOURCES.remove(playerUuid);
+        if (MinecraftClient.getInstance().player != null
+                && MinecraftClient.getInstance().player.getUuid().equals(playerUuid)) {
+            appliedLayerBase = null;
+            activeLayerIds = Set.of();
+        }
 
         if (texture != null) {
             MinecraftClient.getInstance().getTextureManager().destroyTexture(texture);

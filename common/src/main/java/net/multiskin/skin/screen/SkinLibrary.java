@@ -31,7 +31,9 @@ public class SkinLibrary {
     private static final Map<Path, SkinEntry> skinCache = new HashMap<>();
     private static final Map<Path, List<Path>> contentsCache = new HashMap<>();
 
-    public record SkinEntry(Path file, String name, String url, String model, int heightCm, int keyCode, int removedPartsMask, int fastChooseOrder) {}
+    public record SkinEntry(Path file, String name, String url, String model, int heightCm, int keyCode,
+                            int removedPartsMask, int fastChooseOrder, boolean clearActiveLayers, boolean layer, String layerId,
+                            List<String> layerIds, List<String> blacklistedLayerIds) {}
 
     public static Path getRoot() {
         return root();
@@ -561,12 +563,20 @@ public class SkinLibrary {
         saveSkin(folder, name, url, model, heightCm, keyCode, removedPartsMask, -1);
     }
 
-    public static void saveSkin(Path folder, String name, String url, String model, int heightCm, int keyCode, int removedPartsMask, int fastChooseOrder) throws IOException {
+    public static SkinEntry saveSkin(Path folder, String name, String url, String model, int heightCm, int keyCode,
+                                     int removedPartsMask, int fastChooseOrder) throws IOException {
+        return saveSkin(folder, name, url, model, heightCm, keyCode, removedPartsMask, fastChooseOrder, true);
+    }
+
+    public static SkinEntry saveSkin(Path folder, String name, String url, String model, int heightCm, int keyCode,
+                                     int removedPartsMask, int fastChooseOrder,
+                                     boolean clearActiveLayers) throws IOException {
         Files.createDirectories(folder);
 
         String safeName = sanitizeName(name);
         Path file = getUniqueDestination(folder, safeName + ".json");
-        writeSkin(file, name, url, model, heightCm, keyCode, removedPartsMask);
+        writeSkin(file, name, url, model, heightCm, keyCode, removedPartsMask,
+                clearActiveLayers, List.of());
 
         Map<String, List<String>> orders = loadOrders();
 
@@ -579,8 +589,9 @@ public class SkinLibrary {
         saveOrders(orders);
         SkinEntry savedSkin = loadSkinOrThrow(file);
         if (fastChooseOrder >= 0) {
-            reorderFastChooseSkin(savedSkin, fastChooseOrder);
+            return reorderFastChooseSkin(savedSkin, fastChooseOrder);
         }
+        return savedSkin;
     }
 
     public static SkinEntry updateSkin(SkinEntry oldSkin, String name, String url, String model, int heightCm, int keyCode) throws IOException {
@@ -588,10 +599,18 @@ public class SkinLibrary {
     }
 
     public static SkinEntry updateSkin(SkinEntry oldSkin, String name, String url, String model, int heightCm, int keyCode, int removedPartsMask) throws IOException {
-        return updateSkin(oldSkin, name, url, model, heightCm, keyCode, removedPartsMask, getFastChoosePosition(oldSkin));
+        return updateSkin(oldSkin, name, url, model, heightCm, keyCode, removedPartsMask,
+                getFastChoosePosition(oldSkin), oldSkin.clearActiveLayers());
     }
 
     public static SkinEntry updateSkin(SkinEntry oldSkin, String name, String url, String model, int heightCm, int keyCode, int removedPartsMask, int fastChooseOrder) throws IOException {
+        return updateSkin(oldSkin, name, url, model, heightCm, keyCode, removedPartsMask,
+                fastChooseOrder, oldSkin.clearActiveLayers());
+    }
+
+    public static SkinEntry updateSkin(SkinEntry oldSkin, String name, String url, String model, int heightCm,
+                                       int keyCode, int removedPartsMask, int fastChooseOrder,
+                                       boolean clearActiveLayers) throws IOException {
         Path oldFile = oldSkin.file();
         Path folder = oldFile.getParent();
 
@@ -632,7 +651,8 @@ public class SkinLibrary {
             order.add(index, newName);
         }
 
-        writeSkin(newFile, name, url, model, heightCm, keyCode, removedPartsMask);
+        writeSkin(newFile, name, url, model, heightCm, keyCode, removedPartsMask,
+                clearActiveLayers, oldSkin.layerIds());
 
         saveOrders(orders);
         invalidateSkinCache(oldFile);
@@ -644,7 +664,7 @@ public class SkinLibrary {
     }
 
     public static List<SkinEntry> getFastChooseSkins() {
-        List<SkinEntry> skins = new ArrayList<>(getAllSkins().stream().filter(skin -> skin.fastChooseOrder() >= 0).toList());
+        List<SkinEntry> skins = new ArrayList<>(getAllEntries().stream().filter(skin -> skin.fastChooseOrder() >= 0).toList());
         skins.sort(Comparator.comparingInt(skin -> skin.fastChooseOrder()));
         return skins;
     }
@@ -676,7 +696,7 @@ public class SkinLibrary {
 
     private static SkinEntry reorderFastChooseSkin(SkinEntry selectedSkin, int targetPosition) throws IOException {
         Path selectedPath = selectedSkin.file().toAbsolutePath().normalize();
-        List<SkinEntry> skins = getAllSkins();
+        List<SkinEntry> skins = getAllEntries();
         for (SkinEntry skin : skins) {
             Path skinPath = skin.file().toAbsolutePath().normalize();
             if (skinPath.equals(selectedPath)) {
@@ -726,7 +746,146 @@ public class SkinLibrary {
         saveOrders(orders);
     }
 
-    private static void writeSkin(Path file, String name, String url, String model, int heightCm, int keyCode, int removedPartsMask) throws IOException {
+    public static SkinEntry saveLayer(Path folder, String name, String url,
+                                      List<String> blacklistedLayerIds) throws IOException {
+        Files.createDirectories(folder);
+        String safeName = sanitizeName(name);
+        Path file = getUniqueDestination(folder, safeName + ".layer.json");
+        JsonObject object = new JsonObject();
+        String layerId = java.util.UUID.randomUUID().toString();
+        object.addProperty("type", "layer");
+        object.addProperty("name", name);
+        object.addProperty("url", url);
+        object.addProperty("layerId", layerId);
+        object.addProperty("fastChooseOrder", -1);
+        JsonArray blacklist = new JsonArray();
+        for (String blacklistedLayerId : blacklistedLayerIds) {
+            blacklist.add(blacklistedLayerId);
+        }
+        object.add("blacklistedLayerIds", blacklist);
+        Files.writeString(file, GSON.toJson(object));
+        synchronizeBlacklist(layerId, List.of(), blacklistedLayerIds);
+        Map<String, List<String>> orders = loadOrders();
+        String folderRelative = folder.equals(root()) ? "" : toRelative(folder);
+        orders.computeIfAbsent(folderRelative, key -> new ArrayList<>()).add(file.getFileName().toString());
+        saveOrders(orders);
+        return loadSkinOrThrow(file);
+    }
+
+    public static SkinEntry updateLayer(SkinEntry oldLayer, String name, String url,
+                                        List<String> blacklistedLayerIds) throws IOException {
+        Path oldFile = oldLayer.file();
+        Path folder = oldFile.getParent();
+        if (folder == null) {
+            throw new IOException("Le layer ne possède pas de dossier parent.");
+        }
+        Path newFile = folder.resolve(sanitizeName(name) + ".layer.json");
+        if (!oldFile.equals(newFile) && Files.exists(newFile)) {
+            newFile = getUniqueDestination(folder, newFile.getFileName().toString());
+        }
+        JsonObject object = GSON.fromJson(Files.readString(oldFile), JsonObject.class);
+        if (object == null) {
+            throw new IOException("Impossible de lire le layer " + oldLayer.name() + ".");
+        }
+        List<String> previousBlacklist = oldLayer.blacklistedLayerIds();
+        String layerId = oldLayer.layerId();
+        object.addProperty("name", name);
+        object.addProperty("url", url);
+        JsonArray blacklist = new JsonArray();
+        for (String blacklistedLayerId : blacklistedLayerIds) {
+            blacklist.add(blacklistedLayerId);
+        }
+        object.add("blacklistedLayerIds", blacklist);
+        if (!oldFile.equals(newFile)) {
+            Map<String, List<String>> orders = loadOrders();
+            String folderRelative = folder.equals(root()) ? "" : toRelative(folder);
+            List<String> order = orders.computeIfAbsent(folderRelative, key -> new ArrayList<>());
+            int index = order.indexOf(oldFile.getFileName().toString());
+            order.remove(oldFile.getFileName().toString());
+            if (index < 0 || index > order.size()) {
+                index = order.size();
+            }
+            order.add(index, newFile.getFileName().toString());
+            Files.move(oldFile, newFile);
+            saveOrders(orders);
+        }
+        Files.writeString(newFile, GSON.toJson(object));
+        invalidateSkinCache(oldFile);
+        invalidateSkinCache(newFile);
+        synchronizeBlacklist(layerId, previousBlacklist, blacklistedLayerIds);
+        return loadSkinOrThrow(newFile);
+    }
+
+    private static void synchronizeBlacklist(String layerId, List<String> previousIds,
+                                             List<String> updatedIds) throws IOException {
+        Set<String> previous = new HashSet<>(previousIds);
+        Set<String> updated = new HashSet<>(updatedIds);
+        previous.removeAll(updated);
+        for (SkinEntry target : getAllLayers()) {
+            if (target.layerId() == null || target.layerId().equals(layerId)) {
+                continue;
+            }
+            boolean addReference = updated.contains(target.layerId());
+            boolean removeReference = previous.contains(target.layerId());
+            if (!addReference && !removeReference) {
+                continue;
+            }
+            JsonObject targetObject = GSON.fromJson(Files.readString(target.file()), JsonObject.class);
+            if (targetObject == null) {
+                throw new IOException("Impossible de lire le layer " + target.name() + ".");
+            }
+            Set<String> targetBlacklist = new HashSet<>(target.blacklistedLayerIds());
+            boolean changed = addReference
+                    ? targetBlacklist.add(layerId)
+                    : targetBlacklist.remove(layerId);
+            if (changed) {
+                JsonArray blacklist = new JsonArray();
+                for (String id : targetBlacklist) {
+                    blacklist.add(id);
+                }
+                targetObject.add("blacklistedLayerIds", blacklist);
+                Files.writeString(target.file(), GSON.toJson(targetObject));
+                invalidateSkinCache(target.file());
+            }
+        }
+    }
+
+    public static SkinEntry setSkinLayers(SkinEntry skin, List<String> layerIds) throws IOException {
+        JsonObject object = GSON.fromJson(Files.readString(skin.file()), JsonObject.class);
+        if (object == null || skin.layer()) {
+            throw new IOException("Impossible de modifier les layers du skin " + skin.name() + ".");
+        }
+        JsonArray layers = new JsonArray();
+        for (String layerId : layerIds) {
+            layers.add(layerId);
+        }
+        object.add("layerIds", layers);
+        Files.writeString(skin.file(), GSON.toJson(object));
+        invalidateSkinCache(skin.file());
+        return loadSkinOrThrow(skin.file());
+    }
+
+    public static List<SkinEntry> getLayersForSkin(SkinEntry skin) {
+        if (skin == null || skin.layer() || skin.layerIds().isEmpty()) {
+            return List.of();
+        }
+        Set<String> selectedIds = new HashSet<>(skin.layerIds());
+        return getAllLayers().stream().filter(layer -> selectedIds.contains(layer.layerId())).toList();
+    }
+
+    public static List<SkinEntry> getAllLayers() {
+        return getAllEntries().stream().filter(SkinEntry::layer).toList();
+    }
+
+    private static List<SkinEntry> getAllEntries() {
+        List<SkinEntry> result = new ArrayList<>();
+        collectEntries(root(), result);
+        return result;
+    }
+
+    private static void writeSkin(Path file, String name, String url, String model, int heightCm, int keyCode,
+                                  int removedPartsMask, boolean clearActiveLayers,
+                                  List<String> layerIds) throws IOException {
         JsonObject object = new JsonObject();
 
         object.addProperty("name", name);
@@ -736,6 +895,12 @@ public class SkinLibrary {
         object.addProperty("keyCode", keyCode);
         object.addProperty("removedPartsMask", removedPartsMask & 0xF);
         object.addProperty("fastChooseOrder", -1);
+        object.addProperty("clearActiveLayers", clearActiveLayers);
+        JsonArray layers = new JsonArray();
+        for (String layerId : layerIds) {
+            layers.add(layerId);
+        }
+        object.add("layerIds", layers);
 
         Files.writeString(file, GSON.toJson(object));
         invalidateSkinCache(file);
@@ -810,8 +975,29 @@ public class SkinLibrary {
             int keyCode = object.has("keyCode") ? object.get("keyCode").getAsInt() : -1;
             int removedPartsMask = object.has("removedPartsMask") ? object.get("removedPartsMask").getAsInt() & 0xF : 0;
             int fastChooseOrder = object.has("fastChooseOrder") ? Math.max(-1, object.get("fastChooseOrder").getAsInt()) : -1;
+            boolean clearActiveLayers = !object.has("clearActiveLayers") || object.get("clearActiveLayers").getAsBoolean();
+            boolean layer = object.has("type") && object.get("type").getAsString().equals("layer");
+            String layerId = layer && object.has("layerId") ? object.get("layerId").getAsString() : null;
+            List<String> layerIds = new ArrayList<>();
+            if (object.has("layerIds") && object.get("layerIds").isJsonArray()) {
+                for (var element : object.getAsJsonArray("layerIds")) {
+                    if (element.isJsonPrimitive()) {
+                        layerIds.add(element.getAsString());
+                    }
+                }
+            }
+            List<String> blacklistedLayerIds = new ArrayList<>();
+            if (object.has("blacklistedLayerIds") && object.get("blacklistedLayerIds").isJsonArray()) {
+                for (var element : object.getAsJsonArray("blacklistedLayerIds")) {
+                    if (element.isJsonPrimitive()) {
+                        blacklistedLayerIds.add(element.getAsString());
+                    }
+                }
+            }
 
-            SkinEntry skin = new SkinEntry(file, name, url, model, heightCm, keyCode, removedPartsMask, fastChooseOrder);
+            SkinEntry skin = new SkinEntry(file, name, url, model, heightCm, keyCode, removedPartsMask,
+                    fastChooseOrder, clearActiveLayers, layer, layerId, List.copyOf(layerIds),
+                    List.copyOf(blacklistedLayerIds));
             skinCache.put(cacheKey, skin);
             return skin;
 
@@ -823,7 +1009,8 @@ public class SkinLibrary {
 
     public static List<SkinEntry> getAllSkins() {
         List<SkinEntry> result = new ArrayList<>();
-        collectSkins(root(), result);
+        collectEntries(root(), result);
+        result.removeIf(SkinEntry::layer);
         return result;
     }
 
@@ -853,10 +1040,10 @@ public class SkinLibrary {
         invalidateSkinCache(skin.file());
     }
 
-    private static void collectSkins(Path folder, List<SkinEntry> result) {
+    private static void collectEntries(Path folder, List<SkinEntry> result) {
         for (Path path : getContents(folder)) {
             if (Files.isDirectory(path)) {
-                collectSkins(path, result);
+                collectEntries(path, result);
             } else {
                 SkinEntry skin = loadSkin(path);
                 if (skin != null) {

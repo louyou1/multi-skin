@@ -102,7 +102,8 @@ public class FastChooseScreen extends Screen {
         int top = centerY - SLOT_SIZE / 2;
         boolean hovered = mouseX >= left && mouseX < left + SLOT_SIZE && mouseY >= top && mouseY < top + SLOT_SIZE;
 
-        SkinPreviewRenderer.drawSlotBackground(context, centerX, centerY, SLOT_SIZE, hovered);
+        SkinPreviewRenderer.drawSlotBackground(
+                context, centerX, centerY, SLOT_SIZE, hovered, SkinClient.isLayerActive(skin));
         SkinPreviewRenderer.draw(context, skin, centerX, top, SLOT_SIZE);
 
         String name = textRenderer.trimToWidth(skin.name(), SLOT_SIZE - 4);
@@ -142,7 +143,11 @@ public class FastChooseScreen extends Screen {
                 if (mouseX >= left && mouseX < left + SLOT_SIZE && mouseY >= top && mouseY < top + SLOT_SIZE) {
                     SkinLibrary.SkinEntry skin = SkinLibrary.getFastChooseSkinAtPosition(page * SKINS_PER_PAGE + slot);
                     if (skin != null) {
-                        SkinClient.applySkinSource(skin.url(), skin.model(), skin.heightCm(), skin.removedPartsMask());
+                        if (skin.layer()) {
+                            SkinClient.toggleAppliedLayer(skin);
+                        } else {
+                            SkinClient.applySkinEntry(skin);
+                        }
                     }
                     return true;
                 }

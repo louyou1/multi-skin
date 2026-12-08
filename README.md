@@ -11,6 +11,27 @@ et supprimer des skins, de les organiser dans des dossiers, et de choisir leur
 modèle (`slim` ou `steve`), leur taille et les parties du corps à masquer. Les
 images peuvent être chargées depuis une URL ou un fichier local.
 
+Un clic droit sur un dossier de la bibliothèque permet aussi de créer un
+**layer** d'image transparent depuis une URL ou un fichier local. Les layers
+doivent avoir les mêmes dimensions carrées que les skins (de 64×64 à la limite
+configurée) et respecter la limite de transfert de 8 Mio. Un clic droit sur un
+skin ouvre **Gérer les layers** pour composer plusieurs images. Elles sont
+superposées dans l'ordre de la bibliothèque, du fond vers le premier plan.
+Si un layer a une résolution inférieure, il est agrandi proportionnellement
+(sans déformation, avec un redimensionnement adapté aux pixels). L'aperçu du
+skin affiche la composition et peut être tourné comme d'habitude.
+
+Dans **Gérer les layers**, les dossiers peuvent être ouverts ou repliés et les
+layers réorganisés par glisser-déposer. Les layers actifs sont indiqués comme
+équipés dans la bibliothèque. Chaque skin peut aussi choisir de remplacer les
+layers actifs lors de son application, ou de les conserver ; dans les deux cas,
+ses layers associés par défaut sont activés à chaque application.
+
+Les layers peuvent être ajoutés à la roue rapide. Cliquer sur leur emplacement
+active ou désactive le layer sur le skin appliqué ; le cadre indique son état.
+Chaque layer peut aussi déclarer des layers incompatibles dans son éditeur :
+leur activation désactive automatiquement les layers incompatibles déjà actifs.
+
 La bibliothèque locale est stockée dans `multi-skin/skins/` dans le dossier du
 jeu. La taille d'un skin est configurable entre **10 et 1000 cm** ; les limites
 par défaut sont **50 à 300 cm** et la valeur par défaut est **180 cm**.

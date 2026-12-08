@@ -207,7 +207,8 @@ public class SkinScreen extends Screen {
             boolean directory = Files.isDirectory(path);
             boolean selected = path.equals(selectedFolder) || (selectedSkin != null && path.equals(selectedSkin.file()));
             SkinLibrary.SkinEntry skin = directory ? null : SkinLibrary.loadSkin(path);
-            boolean applied = !directory && isAppliedSkin(skin);
+            boolean applied = !directory && skin != null
+                    && (skin.layer() ? SkinClient.isLayerActive(skin) : isAppliedSkin(skin));
             boolean hovered = mouseX >= x + indent && mouseX < rowRight && mouseY >= currentY - 2 && mouseY < currentY + 20;
             boolean dropFolder = dragging && directory && path.equals(dragTargetFolder);
             if (visible) {
@@ -253,6 +254,10 @@ public class SkinScreen extends Screen {
                     }
 
                     int nameX = x + indent + 24;
+                    if (skin != null && skin.layer()) {
+                        context.drawText(this.textRenderer, "◆", nameX, currentY + 6, 0xFFFFC857, false);
+                        nameX += 10;
+                    }
                     context.drawText(this.textRenderer, name, nameX, currentY + 6, 0xFFFFFFFF, false);
 
                     if (applied) {
@@ -468,7 +473,8 @@ public class SkinScreen extends Screen {
         int left = centerX - slotSize / 2;
         int top = centerY - slotSize / 2;
         boolean hovered = mouseX >= left && mouseX < left + slotSize && mouseY >= top && mouseY < top + slotSize;
-        SkinPreviewRenderer.drawSlotBackground(context, centerX, centerY, slotSize, hovered);
+        SkinPreviewRenderer.drawSlotBackground(
+                context, centerX, centerY, slotSize, hovered, SkinClient.isLayerActive(skin));
         if (skin == null) {
             return;
         }
@@ -602,9 +608,13 @@ public class SkinScreen extends Screen {
             int height;
 
             if (contextMenuRoot) {
-                height = 46;
+                height = 68;
             } else if (contextMenuFolder != null) {
+                height = 112;
+            } else if (contextMenuSkin != null && contextMenuSkin.layer()) {
                 height = 90;
+            } else if (contextMenuSkin != null) {
+                height = 134;
             } else {
                 height = 112;
             }
@@ -637,16 +647,24 @@ public class SkinScreen extends Screen {
                                 selectedFolder = folder;
                                 selectedSkin = null;
                                 closeContextMenu();
-                                client.setScreen(new SkinFolderEditorScreen(this, folder));
+                                client.setScreen(new SkinLayerEditorScreen(this, null, folder));
                             }
 
                             case 2 -> {
+                                SkinSounds.click();
+                                selectedFolder = folder;
+                                selectedSkin = null;
+                                closeContextMenu();
+                                client.setScreen(new SkinFolderEditorScreen(this, folder));
+                            }
+
+                            case 3 -> {
                                 SkinSounds.click();
                                 closeContextMenu();
                                 client.setScreen(new SkinFolderEditorScreen(this, folder.getParent(), folder));
                             }
 
-                            case 3 -> {
+                            case 4 -> {
                                 SkinSounds.click();
                                 selectedFolder = folder;
                                 selectedSkin = null;
@@ -665,6 +683,12 @@ public class SkinScreen extends Screen {
                             case 1 -> {
                                 SkinSounds.click();
                                 closeContextMenu();
+                                client.setScreen(new SkinLayerEditorScreen(this, null, SkinLibrary.getRoot()));
+                            }
+
+                            case 2 -> {
+                                SkinSounds.click();
+                                closeContextMenu();
                                 client.setScreen(new SkinFolderEditorScreen(this, SkinLibrary.getRoot()));
                             }
                         }
@@ -673,7 +697,11 @@ public class SkinScreen extends Screen {
                         switch (option) {
                             case 0 -> {
                                 SkinLibrary.SkinEntry skin = contextMenuSkin;
-                                if (SkinClient.isThumbnailValid(skin.file())) {
+                                if (skin.layer()) {
+                                    selectedSkin = skin;
+                                    SkinSounds.click();
+                                    SkinClient.toggleAppliedLayer(skin);
+                                } else if (SkinClient.isThumbnailValid(skin.file())) {
                                     selectedSkin = skin;
                                     SkinSounds.click();
                                     if (configuringFastChoose) {
@@ -691,22 +719,44 @@ public class SkinScreen extends Screen {
                                 SkinSounds.click();
                                 SkinLibrary.SkinEntry skin = contextMenuSkin;
                                 closeContextMenu();
-                                client.setScreen(new SkinEditorScreen(this, skin, skin.file().getParent()));
+                                if (skin.layer()) {
+                                    client.setScreen(new SkinLayerEditorScreen(this, skin, skin.file().getParent()));
+                                } else {
+                                    client.setScreen(new SkinLayerSelectionScreen(this, skin));
+                                }
                             }
 
                             case 2 -> {
                                 SkinSounds.click();
+                                if (contextMenuSkin.layer()) {
+                                    copySkinUrl(contextMenuSkin);
+                                    closeContextMenu();
+                                    return true;
+                                }
+                                SkinLibrary.SkinEntry skin = contextMenuSkin;
+                                closeContextMenu();
+                                client.setScreen(new SkinEditorScreen(this, skin, skin.file().getParent()));
+                            }
+
+                            case 3 -> {
+                                SkinSounds.click();
+                                if (contextMenuSkin.layer()) {
+                                    selectedSkin = contextMenuSkin;
+                                    closeContextMenu();
+                                    deleteSelected();
+                                    return true;
+                                }
                                 duplicateSkin(contextMenuSkin);
                                 closeContextMenu();
                             }
 
-                            case 3 -> {
+                            case 4 -> {
                                 SkinSounds.click();
                                 copySkinUrl(contextMenuSkin);
                                 closeContextMenu();
                             }
 
-                            case 4 -> {
+                            case 5 -> {
                                 SkinSounds.click();
                                 selectedSkin = contextMenuSkin;
                                 closeContextMenu();
@@ -1017,7 +1067,7 @@ public class SkinScreen extends Screen {
     private record TreeRow(Path path, int y) { }
 
     private boolean isAppliedSkin(SkinLibrary.SkinEntry skin) {
-        if (skin == null || client.player == null) {
+        if (skin == null || skin.layer() || client.player == null) {
             return false;
         }
 
@@ -1143,6 +1193,16 @@ public class SkinScreen extends Screen {
         invalidateTreeLayout();
     }
 
+    void onLayerSaved(SkinLibrary.SkinEntry updatedLayer) {
+        if (updatedLayer != null && selectedSkin != null && selectedSkin.layer()
+                && updatedLayer.layerId().equals(selectedSkin.layerId())) {
+            selectedSkin = updatedLayer;
+        }
+        searchMatchCache.clear();
+        invalidateTreeLayout();
+        SkinClient.clearPreview();
+    }
+
     @Override
     public void close() {
         SkinClient.clearPreview();
@@ -1155,12 +1215,13 @@ public class SkinScreen extends Screen {
     }
 
     private void applySelectedSkin() {
-        if (configuringFastChoose || suppressSelectedSkinApplication || selectedSkin == null || selectedSkin.equals(lastRequestedSkin)) {
+        if (configuringFastChoose || suppressSelectedSkinApplication || selectedSkin == null
+                || selectedSkin.layer() || selectedSkin.equals(lastRequestedSkin)) {
             return;
         }
 
         if (client.player != null && client.player.networkHandler != null) {
-            SkinClient.applySkinSource(selectedSkin.url(), selectedSkin.model(), selectedSkin.heightCm(), selectedSkin.removedPartsMask());
+            SkinClient.applySkinEntry(selectedSkin);
             lastRequestedSkin = selectedSkin;
         }
     }
@@ -1198,9 +1259,13 @@ public class SkinScreen extends Screen {
         int height;
 
         if (contextMenuRoot) {
-            height = 46;
+            height = 68;
         } else if (contextMenuFolder != null) {
+            height = 112;
+        } else if (contextMenuSkin != null && contextMenuSkin.layer()) {
             height = 90;
+        } else if (contextMenuSkin != null) {
+            height = 134;
         } else {
             height = 112;
         }
@@ -1223,30 +1288,49 @@ public class SkinScreen extends Screen {
         if (contextMenuFolder != null) {
             drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.new_skin"),
                     x, y + 1, mouseX, mouseY);
-            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.new_folder"),
+            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.new_layer"),
                     x, y + 23, mouseX, mouseY);
-            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.rename"),
+            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.new_folder"),
                     x, y + 45, mouseX, mouseY);
-            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.delete"),
+            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.rename"),
                     x, y + 67, mouseX, mouseY);
+            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.delete"),
+                    x, y + 89, mouseX, mouseY);
 
         } else if (contextMenuRoot) {
             drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.new_skin"),
                     x, y + 1, mouseX, mouseY);
-            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.new_folder"),
+            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.new_layer"),
                     x, y + 23, mouseX, mouseY);
+            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.new_folder"),
+                    x, y + 45, mouseX, mouseY);
 
         } else {
-            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.apply"),
+            drawContextMenuButton(context, Text.translatable(contextMenuSkin.layer()
+                            ? (SkinClient.isLayerActive(contextMenuSkin)
+                                    ? "screen.multi-skin.skin.layer.deactivate"
+                                    : "screen.multi-skin.skin.layer.activate")
+                            : "screen.multi-skin.skin.menu.apply"),
                     x, y + 1, mouseX, mouseY);
-            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.edit"),
+            drawContextMenuButton(context, Text.translatable(contextMenuSkin.layer()
+                            ? "screen.multi-skin.skin.menu.edit"
+                            : "screen.multi-skin.skin.layers.manage"),
                     x, y + 23, mouseX, mouseY);
-            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.duplicate"),
+            if (contextMenuSkin.layer()) {
+                drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.copy_url"),
+                        x, y + 45, mouseX, mouseY);
+                drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.delete"),
+                        x, y + 67, mouseX, mouseY);
+                return;
+            }
+            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.edit"),
                     x, y + 45, mouseX, mouseY);
-            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.copy_url"),
+            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.duplicate"),
                     x, y + 67, mouseX, mouseY);
-            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.delete"),
+            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.copy_url"),
                     x, y + 89, mouseX, mouseY);
+            drawContextMenuButton(context, Text.translatable("screen.multi-skin.skin.menu.delete"),
+                    x, y + 111, mouseX, mouseY);
         }
     }
 
@@ -1425,15 +1509,20 @@ public class SkinScreen extends Screen {
 
         try {
             String name = skin.name();
-            SkinLibrary.saveSkin(
+            SkinLibrary.SkinEntry duplicate = SkinLibrary.saveSkin(
                     skin.file().getParent(),
                     name,
                     skin.url(),
                     skin.model(),
                     skin.heightCm(),
                     -1,
-                    skin.removedPartsMask()
+                    skin.removedPartsMask(),
+                    -1,
+                    skin.clearActiveLayers()
             );
+            if (!skin.layerIds().isEmpty()) {
+                SkinLibrary.setSkinLayers(duplicate, skin.layerIds());
+            }
             clearAndReinit();
 
         } catch (Exception e) {

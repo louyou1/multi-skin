@@ -35,14 +35,23 @@ public final class SkinPreviewRenderer {
     private static final float PREVIEW_HAT_SCALE = 1.0F;
     private static final Identifier FAST_CHOOSE_SLOT_TEXTURE = Identifier.of("multi-skin", "textures/gui/fastchoose_slot.png");
     private static final Identifier FAST_CHOOSE_SLOT_SELECTED_TEXTURE = Identifier.of("multi-skin", "textures/gui/fastchoose_slot_select.png");
+    private static final Identifier FAST_CHOOSE_SLOT_ACTIVE_TEXTURE = Identifier.of("multi-skin", "textures/gui/fastchoose_slot_actif.png");
+    private static final Identifier FAST_CHOOSE_SLOT_ACTIVE_SELECTED_TEXTURE = Identifier.of("multi-skin", "textures/gui/fastchoose_slot_actif_select.png");
 
     private SkinPreviewRenderer() {
     }
 
     public static void drawSlotBackground(DrawContext context, int centerX, int centerY, int slotSize, boolean selected) {
+        drawSlotBackground(context, centerX, centerY, slotSize, selected, false);
+    }
+
+    public static void drawSlotBackground(DrawContext context, int centerX, int centerY, int slotSize,
+                                          boolean selected, boolean active) {
         int left = centerX - slotSize / 2;
         int top = centerY - slotSize / 2;
-        Identifier texture = selected ? FAST_CHOOSE_SLOT_SELECTED_TEXTURE : FAST_CHOOSE_SLOT_TEXTURE;
+        Identifier texture = active
+                ? (selected ? FAST_CHOOSE_SLOT_ACTIVE_SELECTED_TEXTURE : FAST_CHOOSE_SLOT_ACTIVE_TEXTURE)
+                : (selected ? FAST_CHOOSE_SLOT_SELECTED_TEXTURE : FAST_CHOOSE_SLOT_TEXTURE);
         context.drawTexture(texture, left, top, slotSize, slotSize, 0.0F, 0.0F, 64, 64, 64, 64);
     }
 
@@ -51,7 +60,8 @@ public final class SkinPreviewRenderer {
     }
 
     public static boolean draw(DrawContext context, SkinLibrary.SkinEntry skin, int centerX, int top, int slotSize, float yaw) {
-        Identifier texture = SkinClient.getSkinPreviewTexture(skin.file(), skin.url());
+        Identifier texture = SkinClient.getSkinPreviewTexture(
+                skin.file(), skin.url(), skin.layer() ? java.util.List.of() : SkinClient.getPreviewLayers(skin));
         if (texture == null) {
             return false;
         }
@@ -76,7 +86,8 @@ public final class SkinPreviewRenderer {
     }
 
     public static boolean draw(DrawContext context, SkinLibrary.SkinEntry skin, int centerX, int top, int width, int height, float yaw) {
-        Identifier texture = SkinClient.getSkinPreviewTexture(skin.file(), skin.url());
+        Identifier texture = SkinClient.getSkinPreviewTexture(
+                skin.file(), skin.url(), skin.layer() ? java.util.List.of() : SkinClient.getPreviewLayers(skin));
         if (texture == null) {
             return false;
         }
