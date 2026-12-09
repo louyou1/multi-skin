@@ -28,6 +28,7 @@ public class SkinClient {
     private static final Map<UUID, String> SKIN_MODELS = new ConcurrentHashMap<>();
     private static final Map<UUID, String> SKIN_URLS = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> SKIN_HEIGHTS = new ConcurrentHashMap<>();
+    private static final Map<UUID, BufferedImage> UPLOADED_SKIN_BASE_IMAGES = new ConcurrentHashMap<>();
     private static final Map<UUID, LocalSkinSource> LOCAL_SKIN_SOURCES = new ConcurrentHashMap<>();
     private static final Map<UUID, LocalSkinSource> PENDING_LOCAL_SKIN_SOURCES = new ConcurrentHashMap<>();
     private static final Map<UUID, PendingSkinTransfer> PENDING_SKIN_TRANSFERS = new HashMap<>();
@@ -289,8 +290,19 @@ public class SkinClient {
                 throw new IllegalArgumentException("Dimensions de skin invalides.");
             }
 
-            NativeImageBackedTexture texture = new NativeImageBackedTexture(nativeImage);
             MinecraftClient client = MinecraftClient.getInstance();
+            if (client.player != null && client.player.getUuid().equals(playerUuid)
+                    && appliedLayerBase != null
+                    && SkinManager.UPLOADED_SKIN_SOURCE.equals(appliedLayerBase.url())) {
+                BufferedImage baseImage = ImageIO.read(new ByteArrayInputStream(transfer.data));
+                if (baseImage == null) {
+                    nativeImage.close();
+                    throw new IllegalArgumentException("Impossible de décoder le skin reçu du serveur.");
+                }
+                UPLOADED_SKIN_BASE_IMAGES.putIfAbsent(playerUuid, baseImage);
+            }
+
+            NativeImageBackedTexture texture = new NativeImageBackedTexture(nativeImage);
             Identifier textureId = client.getTextureManager().registerDynamicTexture(
                     "multiskin_skin_" + playerUuid,
                     texture
@@ -320,6 +332,7 @@ public class SkinClient {
         SKIN_MODELS.clear();
         SKIN_URLS.clear();
         SKIN_HEIGHTS.clear();
+        UPLOADED_SKIN_BASE_IMAGES.clear();
         PENDING_SKIN_TRANSFERS.clear();
         PENDING_LOCAL_SKIN_SOURCES.clear();
     }
@@ -368,6 +381,9 @@ public class SkinClient {
         }
         int requestId = ++applyRequestId;
         UUID playerUuid = client.player.getUuid();
+        if (!SkinManager.UPLOADED_SKIN_SOURCE.equals(source)) {
+            UPLOADED_SKIN_BASE_IMAGES.remove(playerUuid);
+        }
         appliedLayerBase = new SkinLibrary.SkinEntry(
                 SkinLibrary.getRoot().resolve(".currently-applied"),
                 "Currently applied skin",
@@ -443,6 +459,10 @@ public class SkinClient {
     public static void applySkinEntry(SkinLibrary.SkinEntry skin) {
         if (skin == null || skin.layer()) {
             return;
+        }
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player != null && !SkinManager.UPLOADED_SKIN_SOURCE.equals(skin.url())) {
+            UPLOADED_SKIN_BASE_IMAGES.remove(client.player.getUuid());
         }
         Set<String> nextActiveIds = skin.clearActiveLayers()
                 ? new HashSet<>()
@@ -523,9 +543,18 @@ public class SkinClient {
         int requestId = ++applyRequestId;
         UUID playerUuid = client.player.getUuid();
         String source = base.url();
+        BufferedImage uploadedBase = SkinManager.UPLOADED_SKIN_SOURCE.equals(source)
+                ? UPLOADED_SKIN_BASE_IMAGES.get(playerUuid)
+                : null;
         Thread.startVirtualThread(() -> {
             try {
-                BufferedImage image = SkinLayerComposer.compose(source, layers);
+                if (SkinManager.UPLOADED_SKIN_SOURCE.equals(source) && uploadedBase == null) {
+                    throw new IllegalStateException(
+                            "Le skin téléversé par le serveur n'est pas encore disponible pour ajouter des layers.");
+                }
+                BufferedImage image = uploadedBase == null
+                        ? SkinLayerComposer.compose(source, layers)
+                        : SkinLayerComposer.compose(uploadedBase, layers);
                 byte[] imageData = SkinImageSource.encodePng(image);
                 client.execute(() -> {
                     if (requestId != applyRequestId || client.player == null
@@ -746,6 +775,7 @@ public class SkinClient {
                 && MinecraftClient.getInstance().player.getUuid().equals(playerUuid)) {
             appliedLayerBase = null;
             activeLayerIds = Set.of();
+            UPLOADED_SKIN_BASE_IMAGES.remove(playerUuid);
         }
 
         if (texture != null) {

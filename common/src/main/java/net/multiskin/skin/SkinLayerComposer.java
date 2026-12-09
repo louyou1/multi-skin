@@ -16,9 +16,13 @@ public final class SkinLayerComposer {
 
     public static BufferedImage compose(String baseSource, List<SkinLibrary.SkinEntry> layers)
             throws IOException, InterruptedException {
-        BufferedImage base = SkinImageSource.load(baseSource);
+        return compose(SkinImageSource.load(baseSource), layers);
+    }
+
+    public static BufferedImage compose(BufferedImage base, List<SkinLibrary.SkinEntry> layers)
+            throws IOException, InterruptedException {
         if (layers.isEmpty()) {
-            return base;
+            return SkinManager.validateSkinImage(base);
         }
 
         List<BufferedImage> overlays = new ArrayList<>(layers.size());
